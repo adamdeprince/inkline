@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Make a checksummed ARM bundle plus the Inkline source used to build it."""
 import hashlib
+import io
 import json
 from pathlib import Path
 import re
@@ -34,8 +35,28 @@ def repository_files():
     return files, directories
 
 
-def copy_repository_tree(name, destination, tracked_files):
-    source = ROOT / name
+def repository_snapshot(destination):
+    """Extract HEAD so unrelated working-tree edits cannot enter a release."""
+    try:
+        commit = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], stderr=subprocess.DEVNULL
+        ).decode().strip()
+        archive = subprocess.check_output(
+            ["git", "-C", str(ROOT), "archive", "--format=tar", commit],
+            stderr=subprocess.DEVNULL,
+        )
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        tracked_files, tracked_directories = repository_files()
+        return ROOT, tracked_files, tracked_directories, None
+    destination.mkdir()
+    # The tar stream is produced from this repository's own object database.
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as source:
+        source.extractall(destination)
+    return destination, None, None, commit
+
+
+def copy_repository_tree(repository_root, name, destination, tracked_files):
+    source = repository_root / name
     if tracked_files is None:
         shutil.copytree(source, destination)
         return
@@ -53,39 +74,62 @@ def main():
     binary = ROOT / "build/tablet/inkline"
     if not binary.is_file() or binary.read_bytes()[:20] != bytes.fromhex("7f454c4601010100000000000000000002002800"):
         raise SystemExit("Build the ARM application first: scripts/build-tablet.sh")
-    version = re.search(r"project\(inkline VERSION ([0-9.]+)", (ROOT / "CMakeLists.txt").read_text())[1]
+    build_inputs = ["CMakeLists.txt", "cmake", "include", "patches", "src", "toolchains"]
+    try:
+        subprocess.run(
+            ["git", "-C", str(ROOT), "rev-parse", "--is-inside-work-tree"],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        clean = True
+    else:
+        clean = subprocess.run(
+            ["git", "-C", str(ROOT), "diff", "--quiet", "HEAD", "--", *build_inputs],
+            check=False,
+        ).returncode == 0
+    if not clean:
+        raise SystemExit("Commit terminal build-source changes and rebuild before packaging")
     dist = ROOT / "build/dist"
     dist.mkdir(parents=True, exist_ok=True)
-    tracked_files, tracked_directories = repository_files()
     djvu_source = ROOT / "dependency-sources" / DJVU_ARCHIVE_NAME
     if not djvu_source.is_file():
         djvu_source = ROOT / ".cache/djvulibre" / DJVU_ARCHIVE_NAME
     if not djvu_source.is_file() or digest(djvu_source) != DJVU_SHA256:
         raise SystemExit(f"Missing or changed pinned DjVuLibre source: {DJVU_ARCHIVE_NAME}")
     with tempfile.TemporaryDirectory(prefix=".package-", dir=dist) as temp:
+        repository_root, tracked_files, tracked_directories, source_commit = repository_snapshot(
+            Path(temp) / "committed"
+        )
+        version = re.search(
+            r"project\(inkline VERSION ([0-9.]+)",
+            (repository_root / "CMakeLists.txt").read_text(),
+        )[1]
         stage = Path(temp) / "inkline"
         stage.mkdir()
         shutil.copy2(binary, stage / "inkline")
         shutil.copy2(ROOT / "build/tablet/inkline-hotkey", stage / "inkline-hotkey")
         shutil.copy2(ROOT / "build/tablet/inkline-battery", stage / "inkline-battery")
         shutil.copy2(ROOT / "build/tablet/inkline-wifi", stage / "inkline-wifi")
-        copy_repository_tree("assets", stage / "assets", tracked_files)
+        copy_repository_tree(repository_root, "assets", stage / "assets", tracked_files)
         for name in ["install-device.sh", "uninstall-device.sh", "install-manual.sh", "run-session.sh", "inkline-launcher", "inkline.service", "inkline-hotkey.service", "hotkey-service.sh", "shortcut-launch.sh", "shortcut-epaper.sh", "shortcut-restore.sh", "power-control.sh"]:
-            shutil.copy2(ROOT / "scripts" / name, stage / name)
-        shutil.copy2(ROOT / "scripts/utilities/prune-releases.sh", stage / "prune-releases.sh")
+            shutil.copy2(repository_root / "scripts" / name, stage / name)
+        shutil.copy2(repository_root / "scripts/utilities/prune-releases.sh", stage / "prune-releases.sh")
         for name in ["README.md", "LICENSE", "NOTICE", "THIRD_PARTY.md"]:
-            shutil.copy2(ROOT / name, stage / name)
-        copy_repository_tree("docs", stage / "docs", tracked_files)
-        copy_repository_tree("scripts/usb", stage / "usb", tracked_files)
-        copy_repository_tree("licenses", stage / "licenses", tracked_files)
-        (stage / "INSTALL.md").write_text((ROOT / "docs/install.md").read_text().replace("(keyboard.md)", "(docs/keyboard.md)"))
-        (stage / "manifest.json").write_text(json.dumps({
+            shutil.copy2(repository_root / name, stage / name)
+        copy_repository_tree(repository_root, "docs", stage / "docs", tracked_files)
+        copy_repository_tree(repository_root, "scripts/usb", stage / "usb", tracked_files)
+        copy_repository_tree(repository_root, "licenses", stage / "licenses", tracked_files)
+        (stage / "INSTALL.md").write_text((repository_root / "docs/install.md").read_text().replace("(keyboard.md)", "(docs/keyboard.md)"))
+        manifest = {
             "name": "Inkline", "version": version, "maturity": "preview",
             "model": "reMarkable 2", "firmware_line": "3.27", "target_firmware": "3.27.3.0",
             "qt_abi": "6.8", "ghostty_commit": "448062571c5edf010b7490d06869b88b5ebf8f80",
             "djvulibre_archive": DJVU_ARCHIVE_NAME, "djvulibre_sha256": DJVU_SHA256,
             "license": "GPL-3.0-or-later",
-        }, indent=2) + "\n")
+        }
+        if source_commit:
+            manifest["source_commit"] = source_commit
+        (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         with tarfile.open(stage / "inkline-source.tar.gz", "w:gz") as source:
             for name in ["CMakeLists.txt", "README.md", "LICENSE", "NOTICE", "THIRD_PARTY.md", "licenses", ".gitignore", ".gitattributes", "src", "include", "tests", "scripts", "cmake", "patches", "docs", "toolchains", "assets"]:
                 def source_filter(info):
@@ -96,7 +140,7 @@ def main():
                         if relative not in tracked_files and relative not in tracked_directories:
                             return None
                     return info
-                source.add(ROOT / name, arcname="inkline-source/" + name, filter=source_filter)
+                source.add(repository_root / name, arcname="inkline-source/" + name, filter=source_filter)
             source.add(djvu_source, arcname="inkline-source/dependency-sources/" + DJVU_ARCHIVE_NAME)
         ghostty = ROOT / ".cache/ghostty"
         if not ghostty.is_dir():
