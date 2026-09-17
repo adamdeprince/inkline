@@ -105,6 +105,25 @@ state, \code{inkline-battery --percentage} for one compact value, or
 \code{~/inkline battery}. The installer uses the compact value in Inkline's
 no-color Bash prompt without changing prompts outside Inkline.
 
+\topic{Wi-Fi}
+Open \key{Settings → Wi-Fi (page 4)} to scan and choose a network. \key{●}
+marks the connection and \key{◆} a saved profile. Scanning and switching a
+saved profile stay in RAM. Joining a new open or WPA Personal network saves
+the firmware configuration once, after it connects. Forget asks for
+confirmation and saves once. Enterprise, WEP and SAE-only networks are listed
+but cannot yet be configured by Inkline.
+
+Passwords are masked, kept in RAM and sent through a private pipe and the
+root-only \code{wpa_supplicant} socket. They do not appear in arguments, logs
+or shell history. From a shell, run:
+\begin{shell}
+inkline-wifi status
+inkline-wifi list
+inkline-wifi pick
+\end{shell}
+The last command gives a numbered picker and prompts securely when needed.
+\code{~/inkline wifi} is an equivalent launcher alias.
+
 \topic{Unicode and input methods}
 \key{Left Alt+Space} opens the Unicode keyboard. Tap a character to insert it;
 the keyboard stays open. Tap \key{Done} or press Escape to close it.

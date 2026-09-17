@@ -98,6 +98,24 @@ Saver の節電効果は未測定です。更新時も、明示的に保存し�
 \code{inkline-battery} は残量と充電状態を表示し、\code{inkline-battery --percentage}
 または \code{~/inkline battery} は Inkline の無色 Bash プロンプト用の短い値を表示します。
 
+\topic{Wi-Fi}
+\key{Settings → Wi-Fi（4 ページ目）}でネットワークを検索して選択します。
+\key{●}は接続中、\key{◆}は保存済みを表します。検索と保存済みネットワークの
+切り替えは RAM 内だけで行われます。新しいオープンまたは WPA Personal
+ネットワークは接続成功後に設定を一度だけ保存します。Forget は確認後に
+一度だけ保存します。Enterprise、WEP、SAE のみのネットワークは表示しますが、
+この版では設定できません。
+
+パスワードは伏せ字で RAM に保持され、専用パイプと root 専用の
+\code{wpa_supplicant} ソケットを通ります。引数、ログ、シェル履歴には残りません。
+\begin{shell}
+inkline-wifi status
+inkline-wifi list
+inkline-wifi pick
+\end{shell}
+\code{pick} は番号で選択し、必要なら安全にパスワードを尋ねます。
+\code{~/inkline wifi} も同じコマンドです。
+
 \topic{Unicode と入力方式}
 \key{左 Alt+Space} で Unicode キーボードを開き、文字をタップして入力します。
 連続入力のため画面は開いたままです。\key{Done} または Escape で閉じます。

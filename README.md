@@ -4,14 +4,14 @@ Inkline is a terminal for **reMarkable 2**, built with **libghostty-vt** and the
 stock Qt e-paper backend. It is designed for Type Folio and external USB
 keyboards, with kitty graphics and an initial sixel implementation.
 
-**Version 0.4.5 is a preview.** The main artifact is the repeatable
+**Version 0.4.6 is a preview.** The main artifact is the repeatable
 [installation procedure](docs/install.md), including preflight, launch, recovery
 and uninstall. It targets firmware **3.27**, tested on **3.27.3.0**. Other models
 and firmware lines are not supported by this installer.
 
 ## Install
 
-Download the **[Inkline 0.4.5 preview](https://github.com/adamdeprince/inkline/releases/tag/v0.4.5)**
+Download the **[Inkline 0.4.6 preview](https://github.com/adamdeprince/inkline/releases/tag/v0.4.6)**
 and follow the [installation procedure](docs/install.md). The prebuilt ARM bundle
 includes the installer, launcher, uninstall script, checksums, source archives
 and licenses. No compiler, SDK or third-party package manager is needed to install it.
@@ -112,6 +112,21 @@ input. A candidate strip supports typing or tapping a choice. Bundled OFL fonts
 cover CJK, symbols, the Unicode BMP, and many supplementary scripts without
 installing fonts or building a font cache. A few rare characters can still lack
 a glyph because no practical single font covers all of Unicode.
+
+Settings has a fourth **Wi-Fi** page. It scans, shows signal/security/current
+state, joins open or WPA Personal networks, switches saved networks, and forgets
+profiles. Scans and saved-network switches stay in RAM. Adding a network saves
+the firmware configuration once, after association succeeds; a bad password is
+discarded without a save. Forget requires confirmation and saves once. Passwords
+stay in RAM, travel through a private pipe and root-only control socket, and do
+not appear in process arguments or shell history. Enterprise, WEP and SAE-only
+networks are listed but not configured in this preview.
+
+The installed `inkline-wifi` tool exposes the same operations. Run
+`inkline-wifi list` or `~/inkline wifi list` to scan, and
+`inkline-wifi pick` for an interactive numbered picker. `status`, `disconnect`,
+`connect`, and confirmed `forget` are also available; `--help` documents the
+non-interactive forms.
 
 On the US Type Folio, **right Alt/Option + 0** types `+`, and **right Alt/Option +
 the minus key immediately left of Backspace** types `=`. Keyboard zoom

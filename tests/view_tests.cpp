@@ -106,6 +106,8 @@ int main(int argc, char **argv) {
         press(view, Qt::Key_PageDown); press(view, Qt::Key_PageDown);
         CHECK(view.usb_settings_open());
         view.snapshot();
+        press(view, Qt::Key_PageDown); CHECK(view.wifi_settings_open());
+        press(view, Qt::Key_PageUp); CHECK(view.usb_settings_open());
         // Returning through the launcher with a key held in a dialog must not
         // index the terminal array with the dialog's -1 target.
         key(view, QEvent::KeyPress, Qt::Key_Meta, 115, Qt::MetaModifier);

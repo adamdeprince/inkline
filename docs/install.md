@@ -29,9 +29,9 @@ a convenience in the development setup, not an installer requirement.
 
 On your computer, download `inkline-rm2.tar.gz` and
 `inkline-rm2.tar.gz.sha256` from the
-[0.4.5 preview release](https://github.com/adamdeprince/inkline/releases/tag/v0.4.5).
+[0.4.6 preview release](https://github.com/adamdeprince/inkline/releases/tag/v0.4.6).
 Use the attached Inkline bundle; GitHub's automatically generated source-code
-archives do not contain the compiled application. The bundle is about 79 MiB
+archives do not contain the compiled application. The bundle is about 90 MiB
 and includes the installer, uninstall script, source archives and licenses.
 Installation needs SSH and SCP on your computer, with no SDK, compiler or
 additional tablet package manager.
@@ -39,12 +39,12 @@ additional tablet package manager.
 Alternatively, download both files from a terminal on your computer:
 
 ```sh
-curl -fLO https://github.com/adamdeprince/inkline/releases/download/v0.4.5/inkline-rm2.tar.gz
-curl -fLO https://github.com/adamdeprince/inkline/releases/download/v0.4.5/inkline-rm2.tar.gz.sha256
+curl -fLO https://github.com/adamdeprince/inkline/releases/download/v0.4.6/inkline-rm2.tar.gz
+curl -fLO https://github.com/adamdeprince/inkline/releases/download/v0.4.6/inkline-rm2.tar.gz.sha256
 ```
 
 The same files are mirrored under
-[`inkline.goblinreactor.com/downloads/v0.4.5/`](https://inkline.goblinreactor.com/downloads/v0.4.5/inkline-rm2.tar.gz).
+[`inkline.goblinreactor.com/downloads/v0.4.6/`](https://inkline.goblinreactor.com/downloads/v0.4.6/inkline-rm2.tar.gz).
 To compile the application yourself, see [building from source](#building-from-source).
 
 ## 3. Check, then install
@@ -86,6 +86,8 @@ Installation creates:
 
 - `/home/root/.local/share/inkline/`: versioned application bundles, sources and licenses.
 - `/home/root/inkline`: the command used to launch, stop and uninstall Inkline.
+- `~/.local/bin/inkline-battery` and `~/.local/bin/inkline-wifi`: managed links
+  to the battery and Wi-Fi command-line tools.
 - A managed `/etc/systemd/system/inkline-hotkey.service` file and a relative
   enable link in `multi-user.target.wants/`. The unit is readable before `/home`
   mounts; `RequiresMountsFor` waits for the application bundle before starting
@@ -151,12 +153,38 @@ Useful controls:
   wake. Shells and editor buffers stay in RAM. Network connections may need
   to reconnect. Quit and reopen Inkline after upgrading to activate this behavior.
 
-Inkline 0.4.5 includes right Alt/Option shortcuts, nine terminal slots,
+Inkline 0.4.6 includes right Alt/Option shortcuts, nine terminal slots,
 quit confirmation, a Settings button, and a saved Caps Lock/Control toggle.
 Each new terminal shows a brief guide and a tiny Goblin logo.
 Inkline sets `HOME=/home/root` for tablet sessions, including shells opened by
 the keyboard shortcut, so `cd` without arguments returns home.
 See [keyboard settings](keyboard.md) for the complete controls.
+
+### Wi-Fi on the tablet
+
+Open **Settings → Wi-Fi (page 4)** directly, or use Page Down through the
+Settings pages. The list marks the connected network with `●` and
+saved profiles with `◆`. Choose a row, then Connect or Forget. A WPA password
+is masked and held only in RAM. Enterprise, WEP and SAE-only networks are shown
+but cannot yet be configured by Inkline.
+
+The command-line interface uses the firmware's existing `wpa_supplicant` service:
+
+```sh
+inkline-wifi status
+inkline-wifi list
+inkline-wifi pick
+# The launcher alias is equivalent:
+~/inkline wifi list
+```
+
+`pick` scans, prints a numbered list and securely prompts when a new WPA Personal
+network needs a password. For scripts, use `inkline-wifi --help`; pass a password
+on standard input with `--password-stdin`, never in an argument. Scanning and
+switching an already saved network do not write the Wi-Fi configuration. A new
+profile is saved once and only after a successful connection. `forget --yes`
+performs one deliberate configuration write. Inkline creates no Wi-Fi history,
+cache or log files.
 
 Open **Settings → About & licenses** for Inkline's GPLv3-or-later terms,
 copyright notices, source information and complete third-party licenses.

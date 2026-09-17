@@ -13,6 +13,7 @@
 #include "rmt/unicode_keyboard.hpp"
 #include "rmt/shortcut_settings.hpp"
 #include "rmt/usb_tools.hpp"
+#include "rmt/wifi_settings.hpp"
 #include "rmt/legal_notices.hpp"
 #include <QCoreApplication>
 #include <QFocusEvent>
@@ -345,7 +346,7 @@ private:
 
 class TerminalView::Private {
 public:
-    enum class Overlay { None, Unicode, Settings, Shortcuts, Usb, Licenses, Methods, Quit, Error };
+    enum class Overlay { None, Unicode, Settings, Shortcuts, Usb, Wifi, Licenses, Methods, Quit, Error };
     TerminalView &view;
     EpaperModeControl epaper;
     Preferences prefs;
@@ -354,6 +355,7 @@ public:
     Clipboard clipboard;
     ShortcutSettings shortcuts;
     UsbTools usb;
+    WifiSettings wifi;
     LegalNotices licenses;
     std::array<std::unique_ptr<Session>, TERMINALS> sessions;
     int active = 0, pixels, initial_pixels, selected = 0, darkness, contrast, update_policy;
@@ -385,7 +387,7 @@ public:
     QString error;
     bool show_terminal = false;
     Private(TerminalView &v, int p, bool demonstration, const QString &path, std::vector<std::string> command)
-        : view(v), epaper(v), prefs(path), shortcuts(v, clipboard), usb(v, prefs, clipboard, [&v] { v.update(); }), pixels(p > 0 ? std::clamp(p, Preferences::MIN_FONT, Preferences::MAX_FONT) : prefs.font_pixels()), initial_pixels(pixels), darkness(prefs.text_darkness()),
+        : view(v), epaper(v), prefs(path), shortcuts(v, clipboard), usb(v, prefs, clipboard, [&v] { v.update(); }), wifi([&v] { v.update(); }), pixels(p > 0 ? std::clamp(p, Preferences::MIN_FONT, Preferences::MAX_FONT) : prefs.font_pixels()), initial_pixels(pixels), darkness(prefs.text_darkness()),
           contrast(prefs.minimum_contrast()), update_policy(prefs.update_profile()), demo(demonstration), shell(std::move(command)) {
         input.set_caps_control(prefs.caps_control());
         battery = read_battery();
@@ -545,6 +547,7 @@ public:
     }
     void shortcut_page() { cancel_pointer(); shortcuts.open(); overlay = Overlay::Shortcuts; view.update(); }
     void usb_page() { cancel_pointer(); usb.open(); overlay = Overlay::Usb; view.update(); }
+    void wifi_page() { cancel_pointer(); wifi.open(); overlay = Overlay::Wifi; view.update(); }
     void licenses_page() { cancel_pointer(); licenses.open(); overlay = Overlay::Licenses; view.update(); }
     void licenses_result(bool back) {
         if (back) { cancel_pointer(); overlay = Overlay::Settings; selected = 10; }
@@ -555,10 +558,16 @@ public:
         else if (result == UsbTools::Done) overlay = Overlay::None;
         else if (result == UsbTools::Methods) { methods_return = Overlay::Usb; overlay = Overlay::Methods; selected = prefs.input_method(); }
         else if (result == UsbTools::Unicode) unicode_keyboard();
+        else if (result == UsbTools::Next) wifi_page();
         view.update();
     }
-    void settings() { cancel_pointer(); usb.close(); overlay = overlay == Overlay::Settings || overlay == Overlay::Shortcuts || overlay == Overlay::Methods || overlay == Overlay::Usb || overlay == Overlay::Licenses ? Overlay::None : Overlay::Settings; selected = 0; view.update(); }
-    void quit() { cancel_pointer(); usb.pause(); overlay = Overlay::Quit; selected = 0; view.update(); }
+    void wifi_result(WifiSettings::Result result) {
+        if (result == WifiSettings::Back) usb_page();
+        else if (result == WifiSettings::Done) overlay = Overlay::None;
+        view.update();
+    }
+    void settings() { cancel_pointer(); usb.close(); wifi.close(); overlay = overlay == Overlay::Settings || overlay == Overlay::Shortcuts || overlay == Overlay::Methods || overlay == Overlay::Usb || overlay == Overlay::Wifi || overlay == Overlay::Licenses ? Overlay::None : Overlay::Settings; selected = 0; view.update(); }
+    void quit() { cancel_pointer(); usb.pause(); wifi.close(); overlay = Overlay::Quit; selected = 0; view.update(); }
     void set_bar(bool visible) { prefs.set_bottom_bar(visible); layout(); }
     void toggle_bar() { set_bar(!prefs.bottom_bar()); }
     void set_caps(bool control) { prefs.set_caps_control(control); input.set_caps_control(control); leds.set_locked(input.caps_locked()); view.update(); }
@@ -700,6 +709,7 @@ public:
             else if (selected == 8) shortcut_page();
             else if (selected == 9) usb_page();
             else if (selected == 10) licenses_page();
+            else if (selected == 11) wifi_page();
         } else if (overlay == Overlay::Methods) {
             if (selected < InputMethod::COUNT) set_method(selected);
             else { overlay = methods_return; selected = 3; }
@@ -712,6 +722,7 @@ public:
     void dialog_key(const MappedInput &event) {
         if (overlay == Overlay::Licenses) { licenses_result(licenses.key(event)); return; }
         if (overlay == Overlay::Usb) { usb_result(usb.key(event)); return; }
+        if (overlay == Overlay::Wifi) { wifi_result(wifi.key(event)); return; }
         if (event.type != QEvent::KeyPress) return;
         if (overlay == Overlay::Unicode) { unicode_key(event); return; }
         if (overlay == Overlay::Shortcuts) { shortcut_result(shortcuts.key(event)); return; }
@@ -735,7 +746,7 @@ public:
             else set_contrast(key == Qt::Key_Home ? 0 : 100);
             return;
         }
-        const int choices = overlay == Overlay::Settings ? 11 : overlay == Overlay::Methods ? InputMethod::COUNT + 1 : overlay == Overlay::Quit ? 2 : 1;
+        const int choices = overlay == Overlay::Settings ? 12 : overlay == Overlay::Methods ? InputMethod::COUNT + 1 : overlay == Overlay::Quit ? 2 : 1;
         if (key == Qt::Key_Tab || key == Qt::Key_Down || key == Qt::Key_Right) selected = (selected + 1) % choices;
         else if (key == Qt::Key_Backtab || key == Qt::Key_Up || key == Qt::Key_Left) selected = (selected + choices - 1) % choices;
         else if ((key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Space) && !event.repeat) activate();
@@ -783,7 +794,7 @@ public:
     QRectF panel() const {
         if (overlay == Overlay::Unicode || (overlay == Overlay::Usb && usb.typewriter())) return view.boundingRect().adjusted(12, 12, -12, -12);
         const qreal w = std::min<qreal>(840, view.width() - 48);
-        const qreal h = std::min<qreal>((overlay == Overlay::Settings || overlay == Overlay::Shortcuts || overlay == Overlay::Usb || overlay == Overlay::Licenses) ? 940 : overlay == Overlay::Methods ? 650 : 360, view.height() - 48);
+        const qreal h = std::min<qreal>((overlay == Overlay::Settings || overlay == Overlay::Shortcuts || overlay == Overlay::Usb || overlay == Overlay::Wifi || overlay == Overlay::Licenses) ? 940 : overlay == Overlay::Methods ? 650 : 360, view.height() - 48);
         return {(view.width() - w) / 2, (view.height() - h) / 2, w, h};
     }
     qreal row_step() const { return std::clamp((panel().height() - 150) / 7, qreal(68), qreal(92)); }
@@ -868,13 +879,14 @@ public:
         if (overlay == Overlay::None) return;
         if (overlay == Overlay::Shortcuts) { shortcuts.paint(p, panel()); return; }
         if (overlay == Overlay::Usb) { usb.paint(p, panel()); return; }
+        if (overlay == Overlay::Wifi) { wifi.paint(p, panel()); return; }
         if (overlay == Overlay::Licenses) { licenses.paint(p, panel()); return; }
         // Keep the terminal around Settings visible as a live text preview.
         if (overlay != Overlay::Settings) p.fillRect(view.boundingRect(), QColor(255, 255, 255, 205));
         const auto box = panel(); p.fillRect(box, Qt::white); p.setPen(QPen(Qt::black, 2)); p.drawRect(box);
         font(p, 30, true);
         p.drawText(box.adjusted(22, 20, -22, -box.height() + 65), Qt::AlignLeft | Qt::AlignVCenter,
-                   overlay == Overlay::Unicode ? "Unicode keyboard" : overlay == Overlay::Settings ? "Inkline settings · 1/3" : overlay == Overlay::Methods ? "Input method" : overlay == Overlay::Quit ? "Quit Inkline?" : "Inkline");
+                   overlay == Overlay::Unicode ? "Unicode keyboard" : overlay == Overlay::Settings ? "Inkline settings · 1/4" : overlay == Overlay::Methods ? "Input method" : overlay == Overlay::Quit ? "Quit Inkline?" : "Inkline");
         if (overlay == Overlay::Unicode) {
             font(p, 16);
             p.drawText(box.adjusted(22, 65, -22, -box.height() + 90), Qt::AlignLeft | Qt::AlignVCenter,
@@ -954,8 +966,9 @@ public:
                            Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
                            "Solid fill = active. Dashed outline = keyboard focus.  Tab / ↑↓: focus; ←→: change.\nDisplay tuning stays in RAM; changing it never writes the tablet storage.");
             }
-            button(p, shortcuts_button(), "Shortcuts · 2/3  ›", selected == 8);
-            button(p, usb_button(), "USB · 3/3  ›", selected == 9);
+            button(p, shortcuts_button(), "Shortcuts · 2/4  ›", selected == 8);
+            button(p, usb_button(), "USB · 3/4  ›", selected == 9);
+            button(p, wifi_button(), "Wi-Fi · 4/4  ›", selected == 11);
             button(p, close_button(), "Done", selected == 7);
         } else if (overlay == Overlay::Methods) {
             const QString names[] = {"Off — direct keyboard", "Romaji — Japanese hiragana", "US-International — accented letters", "Pinyin — Chinese", "Zhuyin — Chinese (basic layout)", "Wubi 86 — Chinese"};
@@ -974,13 +987,15 @@ public:
             button(p, close_button(), "Close", true);
         }
     }
-    QRectF shortcuts_button() const { const auto p = panel(); return {p.left() + 22, close_button().top(), (p.width() - 228) / 2, close_button().height()}; }
-    QRectF usb_button() const { const auto s = shortcuts_button(); return {s.right() + 18, s.top(), s.width(), s.height()}; }
+    QRectF shortcuts_button() const { const auto p = panel(); const qreal width = (p.width() - 220) / 3; return {p.left() + 22, close_button().top(), width, close_button().height()}; }
+    QRectF usb_button() const { const auto s = shortcuts_button(); return {s.right() + 10, s.top(), s.width(), s.height()}; }
+    QRectF wifi_button() const { const auto u = usb_button(); return {u.right() + 10, u.top(), u.width(), u.height()}; }
     QRectF licenses_button() const { const auto p = panel(); return {p.right() - 254, p.top() + 20, 232, 44}; }
     void click(const QPointF &point) {
         if (overlay == Overlay::Licenses) { licenses_result(licenses.click(point)); return; }
         if (overlay == Overlay::Shortcuts) { shortcut_result(shortcuts.click(point)); return; }
         if (overlay == Overlay::Usb) { usb_result(usb.click(point)); return; }
+        if (overlay == Overlay::Wifi) { wifi_result(wifi.click(point)); return; }
         if (overlay == Overlay::Unicode) {
             for (int i = 0; i < UnicodeKeyboard::CategoryCount; ++i)
                 if (unicode_tab(i).contains(point)) { unicode_set_category(i); return; }
@@ -1007,6 +1022,7 @@ public:
             else if (close_button().contains(point)) { selected = 7; activate(); }
             else if (shortcuts_button().contains(point)) shortcut_page();
             else if (usb_button().contains(point)) usb_page();
+            else if (wifi_button().contains(point)) wifi_page();
         } else if (overlay == Overlay::Methods) {
             for (int i = 0; i < InputMethod::COUNT; ++i) if (method_row(i).contains(point)) { set_method(i); return; }
             if (close_button().contains(point)) { overlay = methods_return; selected = 3; view.update(); }
@@ -1129,7 +1145,7 @@ public:
             gesture_start = gesture_last = (a + b) / 2;
             scroll_remainder = 0;
             can_scroll = (overlay == Overlay::None && sessions[active] && text_area().contains(a) && text_area().contains(b)) ||
-                         (overlay == Overlay::Usb && usb.editor_page());
+                         (overlay == Overlay::Usb && usb.editor_page()) || overlay == Overlay::Wifi;
         }
         if (gesture != Gesture::None) {
             const QEventPoint *a = nullptr, *b = nullptr;
@@ -1159,6 +1175,9 @@ public:
                 }
                 if (gesture == Gesture::Scroll && overlay == Overlay::Usb) {
                     usb.scroll(-(center.y() - gesture_last.y()));
+                    gesture_last = center;
+                } else if (gesture == Gesture::Scroll && overlay == Overlay::Wifi) {
+                    wifi.scroll(-(center.y() - gesture_last.y()));
                     gesture_last = center;
                 } else if (gesture == Gesture::Scroll && sessions[active]) {
                     scroll_remainder -= center.y() - gesture_last.y();
@@ -1192,6 +1211,10 @@ public:
             usb.scroll(event.pixelDelta().y() ? -event.pixelDelta().y() : -event.angleDelta().y() / 2.0);
             view.update(); return;
         }
+        if (overlay == Overlay::Wifi) {
+            wifi.scroll(event.pixelDelta().y() ? -event.pixelDelta().y() : -event.angleDelta().y() / 2.0);
+            view.update(); return;
+        }
         if (overlay != Overlay::Unicode) return;
         const int pixels = event.pixelDelta().y();
         const int degrees = event.angleDelta().y();
@@ -1217,6 +1240,7 @@ QImage TerminalView::snapshot() {
 void TerminalView::settings() { d_->settings(); }
 void TerminalView::usb_settings() { d_->usb_page(); }
 bool TerminalView::usb_settings_open() const { return d_->overlay == Private::Overlay::Usb; }
+bool TerminalView::wifi_settings_open() const { return d_->overlay == Private::Overlay::Wifi; }
 void TerminalView::select_terminal(int index) { if (index < 0 || index >= TERMINALS) throw std::out_of_range("Terminal number"); d_->choose(index); }
 bool TerminalView::open_program(const std::vector<std::string> &command) {
     if (command.empty()) return false;
@@ -1239,7 +1263,7 @@ void TerminalView::send_text(std::string_view text) { if (d_->sessions[d_->activ
 int TerminalView::active_terminal() const { return d_->active; }
 int TerminalView::terminal_count() const { return d_->count(); }
 bool TerminalView::bottom_bar() const { return d_->prefs.bottom_bar(); }
-bool TerminalView::settings_open() const { return d_->overlay == Private::Overlay::Settings || d_->overlay == Private::Overlay::Shortcuts || d_->overlay == Private::Overlay::Usb || d_->overlay == Private::Overlay::Licenses; }
+bool TerminalView::settings_open() const { return d_->overlay == Private::Overlay::Settings || d_->overlay == Private::Overlay::Shortcuts || d_->overlay == Private::Overlay::Usb || d_->overlay == Private::Overlay::Wifi || d_->overlay == Private::Overlay::Licenses; }
 bool TerminalView::licenses_open() const { return d_->overlay == Private::Overlay::Licenses; }
 bool TerminalView::unicode_keyboard_open() const { return d_->overlay == Private::Overlay::Unicode; }
 bool TerminalView::quit_confirmation_open() const { return d_->overlay == Private::Overlay::Quit; }

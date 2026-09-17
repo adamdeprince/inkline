@@ -431,7 +431,7 @@ void UsbTools::paint(QPainter &p, const QRectF &panel) {
         p.drawText(state.adjusted(8, 0, -8, 0), Qt::AlignCenter, state_text);
         p.setPen(Qt::black);
     } else {
-        p.drawText(panel.adjusted(22, 18, -22, -panel.height() + 64), Qt::AlignVCenter, "USB and typewriter · 3/3");
+        p.drawText(panel.adjusted(22, 18, -22, -panel.height() + 64), Qt::AlignVCenter, "USB and typewriter · 3/4");
     }
     if (typewriter_) {
         const QString name = file_path_.isEmpty() ? "Untitled (hidden recovery name on exit)" : display_path(file_path_);
@@ -478,7 +478,7 @@ void UsbTools::paint(QPainter &p, const QRectF &panel) {
     button(p, control(7), "Input method: " + InputMethod::name(prefs_.input_method()), false, focus_ == 7);
     button(p, control(8), "Open typewriter", false, focus_ == 8);
     font(p, 19); p.drawText(QRectF(panel.left() + 22, panel.top() + 545, panel.width() - 44, std::max<qreal>(40, panel.height() - 630)), Qt::TextWordWrap, message_);
-    button(p, control(9), "‹  Command shortcuts", false, focus_ == 9); button(p, control(10), "Done", false, focus_ == 10);
+    button(p, control(9), "‹  Command shortcuts", false, focus_ == 9); button(p, control(10), "Wi-Fi · 4/4  ›", false, focus_ == 10);
 }
 
 UsbTools::Result UsbTools::activate_file(int index) {
@@ -508,7 +508,7 @@ UsbTools::Result UsbTools::activate(int index) {
             if (mode_ == "keyboard") start_writer();
         }
         else if (index == 9) { close(); return Back; }
-        else if (index == 10) { close(); return Done; }
+        else if (index == 10) { close(); return Next; }
     }
     changed_(); return Stay;
 }
@@ -529,6 +529,7 @@ UsbTools::Result UsbTools::key(const MappedInput &event) {
     if (!typewriter_) {
         if (event.key == Qt::Key_Escape) { close(); return Done; }
         if (event.key == Qt::Key_PageUp) { close(); return Back; }
+        if (event.key == Qt::Key_PageDown) { close(); return Next; }
         if (event.key == Qt::Key_Tab || event.key == Qt::Key_Down) focus_ = (focus_ + 1) % 11;
         else if (event.key == Qt::Key_Backtab || event.key == Qt::Key_Up) focus_ = (focus_ + 10) % 11;
         else if ((event.key == Qt::Key_Return || event.key == Qt::Key_Enter || event.key == Qt::Key_Space) && !event.repeat) return activate(focus_);

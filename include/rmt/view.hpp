@@ -19,6 +19,7 @@ public:
     void settings();
     void usb_settings();
     bool usb_settings_open() const;
+    bool wifi_settings_open() const;
     void select_terminal(int index);
     bool open_program(const std::vector<std::string> &command);
     void redraw();

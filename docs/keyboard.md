@@ -1,6 +1,6 @@
 # Keyboard and terminal settings
 
-These controls are included in **Inkline 0.3.6**. Host and ARM integration tests
+These controls are included in **Inkline 0.4.6**. Host and ARM integration tests
 pass. Physical Folio/USB shortcut and touch checks for the new controls remain
 separate from those automated tests.
 
@@ -84,6 +84,26 @@ per minute and does not write it to storage. Run `inkline-battery` for percentag
 and charging state, `inkline-battery --percentage` for a single compact value,
 or `~/inkline battery`. The installer adds that compact value to Inkline's
 no-color Bash prompt while leaving shells outside Inkline alone.
+
+## Wi-Fi settings and command
+
+Wi-Fi is page 4 of Settings, after Command shortcuts and USB. Opening the page
+starts a scan without writing storage. `●` marks the connected network and `◆`
+marks a saved profile. Focus or tap a network, then choose Connect. A saved
+profile switches without saving the firmware configuration. An open or WPA
+Personal network asks for explicit confirmation or a masked password and is
+saved once, after connection succeeds. A failed password is removed from the
+in-memory configuration. Forget has a separate confirmation and one save.
+
+Passwords are kept in RAM, sent to `inkline-wifi` through a private pipe, and
+then sent directly to the root-only `wpa_supplicant` socket. They are never put
+in command arguments, Inkline logs or shell history. Enterprise, WEP and
+SAE-only networks are visible but unsupported in this preview.
+
+From a shell, use `inkline-wifi list` to scan or `inkline-wifi pick` for the
+numbered interactive picker. `~/inkline wifi ...` is an equivalent launcher
+alias. `inkline-wifi status`, `disconnect`, and the non-interactive forms shown
+by `inkline-wifi --help` are available for scripts.
 
 Keyboard, input-method, font-size, and bottom-bar preferences are stored in
 `~/.config/inkline/settings.ini` and survive restarts. Display tuning stays in RAM.

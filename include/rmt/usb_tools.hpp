@@ -16,7 +16,7 @@ namespace rmt {
 // which TerminalView calls during its normal shutdown.
 class UsbTools : public QObject {
 public:
-    enum Result { Stay, Back, Done, Methods, Unicode };
+    enum Result { Stay, Back, Done, Methods, Unicode, Next };
     UsbTools(QObject &owner, Preferences &prefs, Clipboard &clipboard,
              std::function<void()> changed, const QString &directory = {},
              const QString &draft_path = {});

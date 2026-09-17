@@ -92,6 +92,22 @@ Saver 会减少刷新请求，省电效果尚未测量。升级会保留明确�
 显示电量和充电状态；\code{inkline-battery --percentage} 或
 \code{~/inkline battery} 显示 Inkline 无颜色 Bash 提示符所用的简短数值。
 
+\topic{Wi-Fi}
+打开\key{Settings → Wi-Fi（第 4 页）}扫描并选择网络。
+\key{●}表示当前连接，\key{◆}表示已保存。扫描和切换已保存网络只使用 RAM。
+新的开放网络或 WPA Personal 网络在连接成功后只保存一次配置；Forget 经确认后
+只保存一次。企业、WEP 和仅 SAE 的网络会显示，但本预览版尚不能配置。
+
+密码以掩码显示，只保留在 RAM，并通过私有管道和仅 root 可用的
+\code{wpa_supplicant} 套接字传递；不会进入参数、日志或 shell 历史。
+\begin{shell}
+inkline-wifi status
+inkline-wifi list
+inkline-wifi pick
+\end{shell}
+\code{pick} 提供编号列表，并在需要时安全询问密码。
+\code{~/inkline wifi} 是等效入口。
+
 \topic{Unicode 与输入法}
 按 \key{左 Alt+Space} 打开 Unicode 键盘。点按字符即可输入，键盘保持打开，方便连续输入。
 点按 \key{Done} 或按 Escape 关闭。

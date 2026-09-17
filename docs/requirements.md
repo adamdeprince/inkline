@@ -98,6 +98,19 @@ when implementing those modes and their queries.
 - Keep each terminal's shell, scrollback and graphics independent. Preserve
   press/repeat/release identity across shortcut and session changes.
 
+## Wi-Fi control
+
+- Provide a Settings page and `inkline-wifi` command for status, scanning,
+  choosing, connecting, disconnecting and forgetting networks through the
+  firmware's existing `wpa_supplicant` service.
+- Keep scans and saved-network switching in RAM. Save exactly once after a new
+  profile associates successfully, and once after an explicitly confirmed
+  forget operation.
+- Keep passwords out of process arguments, logs and shell history. Carry them
+  through a private pipe and the root-only control socket, then clear UI copies.
+- Support open and WPA Personal networks initially. List unsupported enterprise,
+  WEP and SAE-only networks without attempting a partial configuration.
+
 The bundled Python must suppress automatic `.pyc`/`__pycache__` creation,
 including startup, imports, virtual environments and pip installation.
 

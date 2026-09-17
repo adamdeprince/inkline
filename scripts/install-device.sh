@@ -38,6 +38,11 @@ if [ -e "$battery_command" ] || [ -L "$battery_command" ]; then
     test -L "$battery_command" && test "$(readlink "$battery_command")" = "$root/current/inkline-battery" || \
         fail "An unrelated $battery_command already exists."
 fi
+wifi_command=/home/root/.local/bin/inkline-wifi
+if [ -e "$wifi_command" ] || [ -L "$wifi_command" ]; then
+    test -L "$wifi_command" && test "$(readlink "$wifi_command")" = "$root/current/inkline-wifi" || \
+        fail "An unrelated $wifi_command already exists."
+fi
 cd "$payload"
 sha256sum -c SHA256SUMS >/dev/null || fail 'Bundle checksum verification failed.'
 sh "$payload/hotkey-service.sh" check
@@ -77,6 +82,7 @@ ln -s "releases/$release" "$root/.current.$$"
 mv -Tf "$root/.current.$$" "$root/current"
 mkdir -p /home/root/.local/bin
 if [ ! -L "$battery_command" ]; then ln -s "$root/current/inkline-battery" "$battery_command"; fi
+if [ ! -L "$wifi_command" ]; then ln -s "$root/current/inkline-wifi" "$wifi_command"; fi
 cp "$root/current/inkline-launcher" /home/root/.inkline-launcher.new
 chmod 700 /home/root/.inkline-launcher.new
 mv -f /home/root/.inkline-launcher.new /home/root/inkline

@@ -104,6 +104,26 @@ Linux-Stromversorgungsschnittstelle. \code{inkline-battery} zeigt Ladestand und
 Ladezustand; \code{inkline-battery --percentage} oder \code{~/inkline battery}
 liefert die kurze Anzeige. Der Installer nutzt sie nur in der farblosen Inkline-Bash-Eingabeaufforderung.
 
+\topic{Wi-Fi}
+Öffnen Sie \key{Settings → Wi-Fi (Seite 4)}, um Netzwerke zu suchen und
+auszuwählen. \key{●} kennzeichnet die Verbindung, \key{◆} ein gespeichertes
+Profil. Suche und Wechsel zu einem gespeicherten Profil bleiben im RAM. Ein
+neues offenes oder WPA-Personal-Netzwerk wird nach erfolgreicher Verbindung
+genau einmal gespeichert. Forget verlangt eine Bestätigung und speichert
+einmal. Enterprise-, WEP- und reine SAE-Netzwerke werden angezeigt, können aber
+noch nicht eingerichtet werden.
+
+Das Passwort wird verdeckt, bleibt im RAM und läuft durch eine private Pipe und
+den nur für root zugänglichen \code{wpa_supplicant}-Socket. Es erscheint weder
+in Argumenten noch in Logs oder der Shell-History.
+\begin{shell}
+inkline-wifi status
+inkline-wifi list
+inkline-wifi pick
+\end{shell}
+\code{pick} zeigt eine nummerierte Auswahl und fragt das Passwort bei Bedarf
+sicher ab. \code{~/inkline wifi} ist ein gleichwertiger Alias.
+
 \topic{Unicode und Eingabemethoden}
 \key{Linke Alt+Leertaste} öffnet die Unicode-Tastatur. Ein Zeichen antippen, um es
 einzufügen; die Tastatur bleibt offen. \key{Done} oder Escape schließt sie.

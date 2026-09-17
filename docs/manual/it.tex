@@ -104,6 +104,25 @@ alimentazione Linux in sola lettura. \code{inkline-battery} mostra percentuale
 e stato di carica; \code{inkline-battery --percentage} o \code{~/inkline battery}
 mostra il valore breve usato nel prompt Bash senza colori di Inkline.
 
+\topic{Wi-Fi}
+Apri \key{Settings → Wi-Fi (pagina 4)} per cercare e scegliere una rete.
+\key{●} indica la connessione e \key{◆} un profilo salvato. La scansione e il
+passaggio a un profilo salvato restano in RAM. Una nuova rete aperta o WPA
+Personal viene salvata una sola volta, dopo la connessione. Forget chiede
+conferma e salva una volta. Le reti aziendali, WEP e solo SAE vengono mostrate,
+ma Inkline non può ancora configurarle.
+
+La password è mascherata, resta in RAM e passa attraverso una pipe privata e il
+socket \code{wpa_supplicant} riservato a root. Non appare negli argomenti, nei
+log o nella cronologia della shell.
+\begin{shell}
+inkline-wifi status
+inkline-wifi list
+inkline-wifi pick
+\end{shell}
+\code{pick} mostra un elenco numerato e richiede la password in modo sicuro
+quando serve. \code{~/inkline wifi} è un alias equivalente.
+
 \topic{Unicode e metodi di input}
 \key{Alt sinistro+Space} apre la tastiera Unicode. Tocca un carattere per inserirlo;
 la tastiera rimane aperta. Tocca \key{Done} o premi Escape per chiuderla.

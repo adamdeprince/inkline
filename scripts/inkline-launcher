@@ -62,6 +62,10 @@ case "${1:-help}" in
         shift
         exec "$bundle/current/inkline-battery" "$@"
         ;;
+    wifi)
+        shift
+        exec "$bundle/current/inkline-wifi" "$@"
+        ;;
     run)
         shift
         test "$#" -gt 0 || { echo 'Usage: ~/inkline run PROGRAM [ARG ...]' >&2; exit 2; }
@@ -80,6 +84,7 @@ case "${1:-help}" in
     help|--help|-h)
         echo 'Usage: ~/inkline start|demo [--rotate 0|90|270] [--font-size 6..48] [--quit-after 1..60]'
         echo '       ~/inkline stop|status|battery|manual|uninstall'
+        echo '       ~/inkline wifi status|list|pick|connect|disconnect|forget'
         echo '       ~/inkline run PROGRAM [ARG ...]'
         echo '       ~/inkline cleanup UTILITY [--check]'
         echo '       ~/inkline shortcut register|deregister|list|help'

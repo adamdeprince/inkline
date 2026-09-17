@@ -31,6 +31,10 @@ if [ -L /home/root/.local/bin/inkline-battery ] &&
     [ "$(readlink /home/root/.local/bin/inkline-battery)" = "$root/current/inkline-battery" ]; then
     rm /home/root/.local/bin/inkline-battery
 fi
+if [ -L /home/root/.local/bin/inkline-wifi ] &&
+    [ "$(readlink /home/root/.local/bin/inkline-wifi)" = "$root/current/inkline-wifi" ]; then
+    rm /home/root/.local/bin/inkline-wifi
+fi
 if [ -f /home/root/.bashrc ]; then
     prompt_tmp=$(mktemp /tmp/inkline-bashrc.XXXXXX)
     awk '/^# >>> Inkline battery prompt >>>$/ { managed=1; next }
