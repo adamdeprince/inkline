@@ -59,7 +59,8 @@ Core make_core() {
     auto options = rmt_core_defaults();
     options.memory_bytes = 64 * 1024 * 1024;
     options.image_bytes = 16 * 1024 * 1024;
-    options.scrollback_bytes = 4 * 1024 * 1024;
+    options.scrollback_bytes = 0;
+    options.scrollback_lines = 0;
     Core core(rmt_core_new(80, 24, &options), rmt_core_free);
     if (!core) throw std::runtime_error("Cannot allocate another terminal");
     GhosttyColorRgb foreground{0, 0, 0}, background{255, 255, 255};
@@ -71,7 +72,7 @@ class Session final : public QObject {
 public:
     Session(QObject *parent, int pixels, Clipboard &clipboard, std::function<void(bool)> changed,
             std::function<void(Session *)> exited, std::function<void(QString)> error)
-        : QObject(parent), core_(make_core()), renderer_(*core_, pixels, 16 * 1024 * 1024),
+        : QObject(parent), core_(make_core()), renderer_(*core_, pixels),
           keyboard_(*core_), mouse_(*core_), selection_(rmt_core_terminal(core_.get())), clipboard_(clipboard), stream_(*core_, [this](sixel::Bitmap &&b) { renderer_.sixel(std::move(b)); }),
           changed_(std::move(changed)), exited_(std::move(exited)), error_(std::move(error)) {
         stream_.set_control_handler([this](std::string_view c) { renderer_.control(c); });
@@ -145,8 +146,8 @@ public:
             "  Backspace: quit (confirm)   C/V: copy/paste\r\n"
             "Pinch: text size   Drag finger/pen: select\r\n"
             "US Folio: right Alt/Opt + 0: +; minus: =; Shift+6: ^.\r\n"
-            "Two fingers: up/down scroll, sideways switch terminals.\r\n"
-            "Scrollback: 500 lines, kept in RAM.\r\n"
+            "Two fingers: sideways switches terminals; pinch changes size.\r\n"
+            "Scrollback: disabled to conserve RAM.\r\n"
             "Left Alt+Space: Unicode keyboard.\r\n"
             "Opt+RightAlt+T: return; hold Opt+RightAlt+Backspace: emergency restart.\r\n"
             "Settings: bottom bar, input methods, display   Caps Lock: %5\r\n"
@@ -163,6 +164,8 @@ public:
     QRect render() { return renderer_.render(); }
     const QImage &frame() const { return renderer_.image(); }
     void maintain(bool pressure) { renderer_.reclaim(pressure); }
+    void hibernate() { if (!sleeping_) { renderer_.hibernate(); sleeping_ = true; } }
+    void resume() { if (sleeping_) { renderer_.resume(); sleeping_ = false; } }
     InputMethod ime;
     void font_size(int pixels) { renderer_.set_font_size(pixels); }
     void text_darkness(int value) { renderer_.set_text_darkness(value); }
@@ -249,6 +252,7 @@ private:
     std::function<void(Session *)> exited_;
     std::function<void(QString)> error_;
     bool interactive_response_ = false;
+    bool sleeping_ = false;
     template<class F> void guarded(F work) { try { work(); } catch (const std::exception &e) { error_(QString::fromUtf8(e.what())); } }
     void resize_pty() {
         if (pty_) pty_->resize(renderer_.cols(), renderer_.rows(), renderer_.cols() * renderer_.cell_width(), renderer_.rows() * renderer_.cell_height());
@@ -263,6 +267,11 @@ private:
             else { reader_->setEnabled(false); break; }
         }
         if (received) {
+            if (sleeping_) {
+                renderer_.resume();
+                renderer_.render();
+                renderer_.hibernate();
+            }
             maintain(false);
             const bool urgent = interactive_response_;
             interactive_response_ = false;
@@ -500,6 +509,7 @@ public:
     void choose(int index, const std::vector<std::string> &command = {}) {
         usb.close();
         index = (index + TERMINALS) % TERMINALS;
+        if (index != active && sessions[active]) sessions[active]->hibernate();
         if (!sessions[index]) {
             auto next = std::make_unique<Session>(&view, pixels, clipboard,
                 [this, index](bool urgent) { if (active == index) schedule(urgent); },
@@ -525,7 +535,7 @@ public:
             sessions[index] = std::move(next);
         }
         cancel_pointer();
-        active = index; overlay = Overlay::None;
+        active = index; sessions[active]->resume(); overlay = Overlay::None;
         show_terminal = true; toast.start(); refresh(); view.update();
     }
     void unicode_keyboard() {

@@ -22,9 +22,10 @@
 #include "rmt/input_method.hpp"
 #include <QCoreApplication>
 #include <QFile>
+#include <algorithm>
 #include <cstring>
-#include <unordered_map>
 #include <unordered_set>
+#include <vector>
 #include <stdexcept>
 namespace rmt {
 namespace {
@@ -108,30 +109,51 @@ dv_im_name(int method)
 /* ---- Runtime dictionary: key -> space-separated candidate blob --------- */
 
 struct immap {
-    std::unordered_map<std::string, std::string> entries;
+    struct entry { uint32_t key = 0, value = 0; };
+    QByteArray data;
+    std::vector<entry> entries;
     bool loaded = false;
 };
 static immap py_map, wb_map;
 static const char *im_get(immap *m, const char *key) {
-    const auto found = m->entries.find(key);
-    return found == m->entries.end() ? nullptr : found->second.c_str();
+    const char *base = m->data.constData();
+    const auto found = std::lower_bound(m->entries.begin(), m->entries.end(), key,
+        [base](const immap::entry &candidate, const char *value) { return std::strcmp(base + candidate.key, value) < 0; });
+    return found == m->entries.end() || std::strcmp(base + found->key, key) ? nullptr : base + found->value;
 }
 static void im_load(immap *m, const char *name, size_t) {
     if (m->loaded) return;
     QFile file(QCoreApplication::applicationDirPath() + "/assets/input-methods/" + name);
     if (!file.open(QIODevice::ReadOnly) || file.size() > 4 * 1024 * 1024)
         throw std::runtime_error("Input dictionary is missing or too large; reinstall Inkline");
-    std::unordered_map<std::string, std::string> entries;
-    while (!file.atEnd()) {
-        QByteArray line = file.readLine(16384);
-        while (line.endsWith('\n') || line.endsWith('\r')) line.chop(1);
-        if (line.startsWith('#') || line.isEmpty()) continue;
-        const auto tab = line.indexOf('\t');
-        if (tab < 1 || tab > 6 || line.size() >= 16383 || entries.size() >= 262144)
-            throw std::runtime_error("Invalid input dictionary");
-        if (tab + 1 == line.size()) continue;
-        entries.emplace(line.left(tab).toStdString(), line.mid(tab + 1).toStdString());
+    QByteArray data = file.readAll();
+    if (data.isEmpty() || !data.endsWith('\n')) data.append('\n');
+    std::vector<immap::entry> entries;
+    entries.reserve(size_t(std::count(data.begin(), data.end(), '\n')));
+    char *base = data.data();
+    qsizetype begin = 0;
+    for (qsizetype end = 0; end < data.size(); ++end) if (base[end] == '\n') {
+        qsizetype logical_end = end;
+        if (logical_end > begin && base[logical_end - 1] == '\r') --logical_end;
+        if (logical_end > begin && base[begin] != '#') {
+            qsizetype tab = begin;
+            while (tab < logical_end && base[tab] != '\t') ++tab;
+            if (tab - begin < 1 || tab - begin > 6 || logical_end - begin >= 16383 || entries.size() >= 262144)
+                throw std::runtime_error("Invalid input dictionary");
+            if (tab + 1 < logical_end) {
+                base[tab] = '\0'; base[logical_end] = '\0';
+                entries.push_back({uint32_t(begin), uint32_t(tab + 1)});
+            }
+        }
+        begin = end + 1;
     }
+    std::sort(entries.begin(), entries.end(), [base](const auto &a, const auto &b) {
+        return std::strcmp(base + a.key, base + b.key) < 0;
+    });
+    for (size_t i = 1; i < entries.size(); ++i)
+        if (!std::strcmp(base + entries[i - 1].key, base + entries[i].key))
+            throw std::runtime_error("Duplicate input dictionary key");
+    m->data = std::move(data);
     m->entries = std::move(entries);
     m->loaded = true;
 }

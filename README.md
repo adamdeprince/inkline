@@ -96,9 +96,9 @@ one-pixel steps for finer control. Settings also has minus and plus buttons.
 The size is saved when Inkline exits. `inkline-battery` reports the charge and
 charging state from the kernel; `inkline-battery --percentage` prints the compact
 value used by Inkline's no-color shell prompt. The footer polls once per minute
-and writes nothing to storage. Each terminal has its own
-shell and scrollback; switching to an unused slot opens a shell there.
-Drag two fingers down to reveal older output, or up to return toward the prompt.
+and writes nothing to storage. Each terminal has its own shell and live screen;
+switching to an unused slot opens a shell there. Scrollback is disabled to keep
+per-terminal memory small.
 Swipe two fingers left for the next terminal, or right for the previous one.
 Single-finger drags select text; the pen reports mouse events to applications that enable them. Shift+pen forces selection.
 
@@ -142,16 +142,17 @@ See [keyboard and session instructions](docs/keyboard.md) for details.
 
 ## Current source features
 
-- Up to nine local interactive shells with controlling PTYs, resizing, scrollback and
-  alternate-screen terminal state supplied by libghostty.
+- Up to nine local interactive shells with controlling PTYs, resizing and
+  alternate-screen terminal state supplied by libghostty. Scrollback is disabled.
 - Qt keyboard events encoded through libghostty, including Ctrl/Alt combinations,
   cursor modes and negotiated kitty key events. Touch controls provide Escape,
   battery status, Quit and Settings. Input uses Qt device discovery, not a fixed event
   number. On-device launch and typing are confirmed with Type Folio. Additional
   keyboard layouts and external USB hotplug still need user testing.
 - Kitty inline/chunked and shared-memory images, PNG decoding, normal placement,
-  scaling, cropping and deletion. Graphics are composed in memory and shown in
-  grayscale. File and temporary-file image transports are disabled in the app.
+  scaling, cropping and deletion. Retained graphics are quantized to eight gray
+  levels and compressed in a shared RAM arena. File and temporary-file image
+  transports are disabled in the app.
 - Sixel RGB/HLS palettes, repeats, raster attributes, transparency, fragmented
   streams, cursor-relative display, normal scrolling and full-screen clearing.
 - Landscape or portrait display, adjustable font size, adaptive update batching,
@@ -164,6 +165,7 @@ See [keyboard and session instructions](docs/keyboard.md) for details.
 This is not yet a complete replacement for a desktop kitty terminal. The first
 renderer does not implement Unicode placeholder placements, animation playback,
 all image z-order cases, or gray+alpha image rendering.
+Kitty animations are frozen on the current frame when compressed for retention.
 
 Sixel still needs DEC display modes, partial erasure, scrolling-region edge cases
 and reflow refinements. It is therefore **not advertised in device attributes**
@@ -177,21 +179,31 @@ The broader intended scope remains in [requirements](docs/requirements.md).
 
 ## Memory and storage
 
-Each open terminal keeps **500 physical lines of scrollback in RAM**, excluding
-the live screen, with a **4 MiB** storage ceiling. It caps libghostty allocations
-at **64 MiB** and kitty image storage at **16 MiB per screen**. Sixel retains at
-most **16 MiB** and 128 placements per terminal, plus at most 8 MiB of encoded
-staging and a bounded decoded image. Slots allocate memory only when opened.
-Qt display buffers, libpng scratch memory and programs running in the shells
-need additional RAM. These limits do not reserve memory for nine large programs.
-Each opened terminal also retains a grayscale display surface, about 2.3 MiB at
-the usual landscape size, so incremental updates do not allocate and rasterize
-the full screen for every character.
-Off-screen images are reclaimed when their image budget reaches 75%, the
-terminal allocation budget reaches 75%, or the tablet has less than 64 MiB of
-available RAM. Visible images are kept where possible; hard image limits remain
-the fallback. Sixel images whose anchors leave the 500-line history are removed.
-Kitty images without surviving placements become eligible for reclamation.
+Scrollback is disabled: each terminal keeps only its live and alternate screen
+state. Libghostty allocations are capped at **64 MiB per terminal** and its raw
+Kitty intake at **16 MiB per screen**, but successfully rendered Kitty pixels are
+released from that store. Sixel input grows only with received bytes and is freed
+as soon as decoding finishes.
+
+Every displayed or retained image is quantized to the panel's eight canonical
+gray levels. A true bilevel image first uses one lossless DjVuLibre JB2 plane;
+an image with three to eight levels first uses three lossless JB2 bitplanes.
+When those planes exceed the terminal-image compression threshold, Inkline uses
+IW44 wavelet compression instead. Hidden terminal framebuffers, Kitty images and
+sixel images share one adaptive, repacking RAM arena. It starts empty, grows only
+with retained data, can grow beyond 32 MiB while system RAM is available, and
+evicts least-recently-used entries to preserve a 64 MiB system reserve. Hidden
+terminals therefore keep a compressed frame rather than another raw framebuffer,
+and switching back does not rerender the complete terminal. The active grayscale
+surface is about 0.75 MiB at 1000×750. Decoded drawing buffers are transient.
+
+Images are removed as soon as their terminal anchor scrolls off the live screen.
+Arena eviction and the existing low-memory checks can release older retained
+images sooner. Slots allocate terminal state only when opened. Qt buffers,
+libpng/DjVuLibre scratch memory and programs running in the shells still need
+additional RAM; the limits do not reserve memory for nine large programs.
+Set `INKLINE_IMAGE_ARENA_MIB` to a positive number for a fixed ceiling, or leave
+it unset/`auto`. `INKLINE_MEMORY_RESERVE_MIB` adjusts the automatic reserve.
 
 There is no image-cache spill to flash. The launcher places runtime/cache files
 in a service-owned RAM directory under `/run`, disables QML disk caching and shell history persistence for that
@@ -228,6 +240,13 @@ caches. `~/inkline type` and `inkline-type` remain compatibility aliases. The
 installation, covers editor use, host setup, recovery, and command-line sending.
 
 ## Validation
+
+For 0.4.7, host tests cover lossless JB2, the IW44 fallback for poorly
+compressing bilevel and eight-level images, adaptive-arena resizing, eviction
+and repacking, release of off-screen sixels, exact compressed screen switching,
+no-history gestures, packed input dictionaries and lazy Typewriter recovery.
+The ARM application and static DjVuLibre dependency cross-compile with the
+pinned SDK. Tablet installation and physical RAM measurements remain pending.
 
 For 0.4.2, shortcut configuration, keyboard and Settings tests pass on macOS
 and reMarkable 2. ARM evdev tests exercise Opt plus right Alt, held
@@ -301,6 +320,13 @@ Libghostty-vt is pinned to commit
 select libc for Linux C embedding, bound history and graphics retention, and
 remove images when BusyBox `clear` erases the screen. The core also handles
 the pinned allocator ABI's logarithmic alignment.
+
+DjVuLibre is built statically from the pinned SourceForge 3.5.30 archive with
+SHA-256 `ee5e457d4cfebe566f94b99e5e3d3cc7f5c79ddb741c2ac2ba2e456f00329644`.
+The archive's own Autoconf metadata identifies it as 3.5.29. Release source
+bundles include the exact archive in `dependency-sources/`, so rebuilding does
+not depend on a mutable download. Inkline links its in-memory JB2 and IW44 APIs;
+the command-line tools, shared library, JPEG and TIFF integration are disabled.
 
 Inkline is free software under **GPL-3.0-or-later**, including the sixel code
 derived from Goblin Mosh. See [NOTICE](NOTICE), [third-party notices](THIRD_PARTY.md)

@@ -22,8 +22,9 @@ scripts. These are the sources accompanying that release. You may build,
 modify, install and redistribute Inkline under the GPL's terms.
 
 Third-party components retain their own copyrights and license terms.
-The imported Goblin Mosh Sixel decoder remains GPL-3.0-or-later. Ghostty,
-uucode and Zig use MIT licenses; Wuffs supplies MIT and Apache 2.0 terms.
+The imported Goblin Mosh Sixel decoder remains GPL-3.0-or-later. DjVuLibre is
+GPL-2.0-or-later. Ghostty, uucode and Zig use MIT licenses; Wuffs supplies MIT
+and Apache 2.0 terms.
 The input methods, dictionaries and font include Apache 2.0, MIT, Unicode
 and SIL Open Font License notices. Use Previous / Next to read them.
 

@@ -10,7 +10,9 @@ import tempfile
 import time
 
 binary = str(Path(sys.argv[1]).resolve())
-with tempfile.TemporaryDirectory(prefix="inkline-control-") as directory:
+# Keep the Unix-domain socket name below Darwin's short sockaddr_un limit even
+# when the caller's TMPDIR is a long per-user path.
+with tempfile.TemporaryDirectory(prefix="inkline-control-", dir="/tmp") as directory:
     address = str(Path(directory) / "control")
     env = dict(os.environ, INKLINE_CONTROL_SOCKET=address, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software", XDG_CONFIG_HOME=directory)
     server = subprocess.Popen([binary, "--demo", "--quit-after", "20"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)

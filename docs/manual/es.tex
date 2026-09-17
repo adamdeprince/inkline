@@ -61,8 +61,9 @@ El indicador cuenta las terminales abiertas: si solo están abiertas 1 y 9,
 la 9 muestra \key{Terminal 2 / 2 · slot 9}. Cerrar una shell libera su posición
 sin cambiar la numeración de los atajos.
 
-Cada terminal tiene su shell, directorio, composición de entrada, gráficos y
-500 líneas de historial. Los ajustes de pantalla y método de entrada son comunes.
+Cada terminal tiene su shell, directorio, composición de entrada, pantalla activa
+y gráficos. El historial está desactivado para limitar la RAM. Los ajustes de
+pantalla y método de entrada son comunes.
 
 \topic{Ajustes y pantalla}
 Toque \key{Settings}, a la derecha de la barra, o pulse
@@ -154,9 +155,8 @@ Elija un resultado en la barra de candidatos. Seleccione
 La selección afecta a todas las terminales y se guarda al salir de Inkline.
 
 \topic{Tacto, lápiz y portapapeles}
-\key{Dos dedos arriba/abajo:} recorren el historial. Arrastre hacia abajo para
-ver salida antigua y hacia arriba para volver al indicador. Cada terminal
-conserva 500 líneas físicas en RAM, además de la pantalla actual.
+\key{Dos dedos arriba/abajo:} no hay historial guardado porque está desactivado
+para ahorrar RAM. PageUp/PageDown siguen llegando a la aplicación activa.
 
 \key{Dos dedos izquierda/derecha:} cambian una posición por gesto.
 Levante los dedos antes de volver a cambiar. Sepárelos o acérquelos para ajustar
@@ -181,10 +181,15 @@ permanecen en RAM. Los modos de archivo y archivo temporal están desactivados.
 Sixel funciona si se solicita explícitamente, pero no se anuncia automáticamente.
 Los marcadores kitty, la reproducción de animaciones y algunos modos sixel
 siguen incompletos.
+Una animación retenida queda congelada en su fotograma actual.
 
 \code{clear} y el borrado de pantalla completa eliminan texto y gráficos visibles.
-Los gráficos fuera de pantalla se liberan cuando falta memoria. No hay caché
-de imágenes en disco; las imágenes grandes siguen consumiendo la RAM limitada.
+Una imagen se libera cuando su ancla sale de la pantalla activa. La pantalla y
+el almacenamiento usan ocho grises. Inkline prueba primero JB2 sin pérdida: un
+plano para imágenes binarias y tres planos de bits para las demás; usa IW44 si
+comprimen mal. Kitty, sixel y las pantallas ocultas comparten una arena de RAM
+adaptable. Empieza vacía, crece con la RAM disponible y expulsa datos antiguos
+bajo presión. No hay caché de imágenes en disco.
 
 \topic{Teclado USB y máquina de escribir}
 Abra \key{Settings → USB (página 3)}. \key{Network} restaura Ethernet USB;
@@ -345,15 +350,17 @@ programa mediante una pseudoterminal (PTY). Las shells reciben
 \code{HOME=/home/root}; Bash interactivo lee \code{~/.bashrc}.
 
 La salida pasa por el analizador del terminal y el decodificador sixel.
-libghostty mantiene celdas, cursor, pantallas alternativas, historial e imágenes
-kitty. El renderizador conserva una imagen gris y redibuja filas modificadas;
+libghostty mantiene celdas, cursor, pantallas alternativas e imágenes kitty. El
+renderizador conserva una imagen de ocho grises y redibuja filas modificadas;
 el backend e-paper de Qt actualiza el panel. Un demonio evdev independiente
 gestiona atajos globales y el botón de encendido; systemd controla suspensión y reanudación.
 
-Cada terminal limita las asignaciones del núcleo a 64 MiB, las imágenes kitty
-a 16 MiB por pantalla y las imágenes sixel retenidas a 16 MiB. El renderizado
-y las aplicaciones consumen memoria adicional. Las posiciones vacías no crean
-terminales. Nueve aplicaciones grandes pueden superar la RAM disponible.
+Cada terminal limita las asignaciones del núcleo a 64 MiB y la entrada kitty sin
+comprimir a 16 MiB por pantalla. Los píxeles kitty renderizados, sixel y las
+pantallas ocultas comprimidas comparten una arena DjVu adaptable; los búferes
+decodificados son temporales. La arena crece según haga falta y reserva 64 MiB
+para el sistema. Las posiciones vacías no crean terminales. El
+renderizado y nueve aplicaciones grandes aún pueden superar la RAM disponible.
 
 Gráficos temporales, cachés y sesiones usan RAM. El software instalado,
 documentos, ajustes guardados al salir y archivos escritos por aplicaciones

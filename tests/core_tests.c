@@ -201,6 +201,8 @@ int main(void) {
     rmt_core_free(core);
     /* A newer image in history is reclaimed before an older visible image. */
     options = rmt_core_defaults();
+    options.scrollback_bytes = 8 * 1024 * 1024;
+    options.scrollback_lines = 500;
     core = rmt_core_new(80, 4, &options); CHECK(core);
     terminal = rmt_core_terminal(core);
     CHECK(ghostty_terminal_resize(terminal, 80, 4, 8, 16) == GHOSTTY_SUCCESS);
@@ -220,8 +222,12 @@ int main(void) {
     check_red(terminal, 22);
     rmt_core_free(core);
 
-    /* Retain exactly 500 physical history rows, including partial pages. */
-    core = rmt_core_new(80, 24, NULL); CHECK(core);
+    /* The bounded-history primitive still supports an explicit 500-row
+       policy even though Inkline's low-memory default is now zero. */
+    options = rmt_core_defaults();
+    options.scrollback_bytes = 8 * 1024 * 1024;
+    options.scrollback_lines = 500;
+    core = rmt_core_new(80, 24, &options); CHECK(core);
     terminal = rmt_core_terminal(core);
     GhosttyPoint first_point = {.tag = GHOSTTY_POINT_TAG_ACTIVE, .value.coordinate = {0, 0}};
     GhosttyTrackedGridRef old_line = NULL;

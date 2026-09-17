@@ -61,8 +61,9 @@ a shell. The indicator counts open terminals: with only slots 1 and 9 open,
 slot 9 shows \key{Terminal 2 / 2 · slot 9}. Closing a shell frees its slot
 without renumbering the shortcuts.
 
-Each terminal has its own shell, directory, input composition, graphics and
-500 lines of scrollback. Display and input-method settings apply to all slots.
+Each terminal has its own shell, directory, input composition, live screen and
+graphics. Scrollback is disabled to bound RAM. Display and input-method settings
+apply to all slots.
 
 \topic{Settings and display}
 Tap the rightmost \key{Settings} button or press \key{right Alt/Opt+Space},
@@ -158,9 +159,8 @@ in the same menu to return to normal US input. The choice applies to all
 terminals and is saved when Inkline exits.
 
 \topic{Touch, pen and clipboard}
-\key{Two fingers up/down:} scroll history. Drag down for older output and
-up toward the prompt. Each terminal retains 500 physical lines in RAM,
-in addition to the live screen.
+\key{Two fingers up/down:} no retained history is available because scrollback
+is disabled to conserve RAM. PageUp/PageDown still reach the running application.
 
 \key{Two fingers left/right:} switch one terminal slot per gesture.
 Lift your fingers before switching again. Spread or close them to resize text.
@@ -181,11 +181,16 @@ editor: OSC 52 cannot delete an editor's text.
 \key{Graphics:} kitty inline and shared-memory transport stay in RAM;
 file and temporary-file transport are disabled. Sixel works when requested
 explicitly, but is not advertised automatically. Kitty placeholders,
-animation playback and some sixel modes remain unfinished.
+animation playback and some sixel modes remain unfinished. A retained animation
+is frozen on its current frame.
 
 \code{clear} and full-screen erase remove visible graphics as well as text.
-Off-screen graphics are reclaimed under memory pressure. There is no disk
-image cache; large images still consume the tablet's limited RAM.
+An image is removed when its anchor leaves the live screen. Displayed and
+retained pixels use eight gray levels. Inkline first tries lossless JB2---one
+plane for bilevel images and three bitplanes for other eight-level images---then
+uses IW44 wavelets when the planes compress poorly. Kitty, sixel and hidden
+terminal frames share a repacking RAM arena. It starts empty, grows while RAM is
+available and evicts least-recently-used data under pressure. There is no disk cache.
 
 \topic{USB keyboard and typewriter}
 Open \key{Settings → USB (page 3)}. \key{Network} restores USB Ethernet;
@@ -354,14 +359,17 @@ separate pseudo-terminal (PTY). Shells receive \code{HOME=/home/root};
 interactive Bash reads \code{~/.bashrc}.
 
 Output passes through the terminal parser and sixel decoder. libghostty
-maintains cells, cursor state, alternate screens, history and kitty images.
-The renderer keeps a grayscale image and redraws changed rows; Qt's stock
+maintains cells, cursor state, alternate screens and kitty images. The renderer
+keeps an eight-level grayscale image and redraws changed rows; Qt's stock
 e-paper backend updates the panel. An independent evdev daemon handles
 global shortcuts and the power key; systemd handles suspend and wake.
 
-Each terminal caps core allocations at 64 MiB, kitty images at 16 MiB per
-screen and retained sixel images at 16 MiB. Rendering and app memory are
-additional. Empty slots allocate no terminal. Nine large apps can exceed RAM.
+Each terminal caps core allocations at 64 MiB and raw kitty intake at 16 MiB
+per screen. Rendered kitty pixels, sixel images and compressed hidden screens
+share one adaptive DjVu arena; decoded drawing buffers are temporary. The arena
+grows on demand and preserves a 64 MiB system reserve. Empty slots
+allocate no terminal. Rendering, shell programs and nine large apps can still
+exceed available RAM.
 
 Temporary graphics, caches and session state use RAM. Installed software,
 saved documents, settings saved at exit and app-written files use persistent

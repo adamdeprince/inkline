@@ -24,6 +24,13 @@
     ]
   },
   {
+    "title": "DjVuLibre — GPL-2.0-or-later",
+    "files": [
+      "licenses/DjVuLibre-COPYRIGHT.txt",
+      "licenses/DjVuLibre-GPL-2.0.txt"
+    ]
+  },
+  {
     "title": "uucode — MIT and Unicode",
     "files": [
       "licenses/uucode-MIT.txt",

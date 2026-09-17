@@ -61,8 +61,9 @@ shell. O indicador conta os terminais abertos: se apenas 1 e 9 estiverem
 abertos, o 9 mostra \key{Terminal 2 / 2 · slot 9}. Fechar uma shell liberta a
 posição sem alterar a numeração dos atalhos.
 
-Cada terminal tem a sua shell, diretório, composição de entrada, imagens e
-500 linhas de histórico. As definições de ecrã e de entrada são comuns.
+Cada terminal tem a sua shell, diretório, composição de entrada, ecrã ativo e
+imagens. O histórico está desativado para limitar a RAM. As definições de ecrã
+e de entrada são comuns.
 
 \topic{Definições e ecrã}
 Toque em \key{Settings}, à direita da barra, ou prima
@@ -154,9 +155,8 @@ Escolha o resultado na barra de candidatos. Selecione
 A escolha aplica-se a todos os terminais e é guardada ao sair do Inkline.
 
 \topic{Toque, caneta e área de transferência}
-\key{Dois dedos acima/abaixo:} percorrem o histórico. Arraste para baixo para
-ver saída antiga e para cima para voltar ao prompt. Cada terminal mantém
-500 linhas físicas em RAM, além do ecrã atual.
+\key{Dois dedos acima/abaixo:} não há histórico guardado, para poupar RAM.
+PageUp/PageDown continuam a chegar à aplicação em execução.
 
 \key{Dois dedos à esquerda/direita:} mudam uma posição por gesto.
 Levante os dedos antes de voltar a mudar. Afaste-os ou aproxime-os para
@@ -179,11 +179,16 @@ OSC 52 não consegue apagar texto de um editor.
 \key{Imagens:} os transportes kitty inline e por memória partilhada ficam
 na RAM. Os modos de ficheiro e ficheiro temporário estão desativados.
 Sixel funciona quando pedido explicitamente, mas não é anunciado automaticamente.
-Os marcadores kitty, animações e alguns modos sixel continuam incompletos.
+Os marcadores kitty, animações e alguns modos sixel continuam incompletos. Uma
+animação retida fica parada na imagem atual.
 
 \code{clear} e a limpeza de todo o ecrã removem texto e imagens visíveis.
-Imagens fora do ecrã são libertadas quando falta memória. Não há cache de imagens
-em disco; imagens grandes continuam a consumir a RAM limitada do tablet.
+Uma imagem é libertada quando a sua âncora sai do ecrã ativo. O ecrã e o
+armazenamento usam oito cinzentos. O Inkline tenta primeiro JB2 sem perdas: um
+plano para imagens binárias e três planos de bits para as restantes; usa IW44 se
+a compressão for fraca. Kitty, sixel e ecrãs ocultos partilham uma arena RAM
+adaptável. Começa vazia, cresce com a RAM disponível e remove dados antigos sob
+pressão. Não há cache de imagens em disco.
 
 \topic{Teclado USB e máquina de escrever}
 Abra \key{Settings → USB (página 3)}. \key{Network} restaura Ethernet USB;
@@ -344,15 +349,17 @@ a um pseudoterminal (PTY) independente. As shells recebem
 \code{HOME=/home/root}; o Bash interativo lê \code{~/.bashrc}.
 
 A saída passa pelo analisador do terminal e pelo descodificador sixel.
-O libghostty mantém células, cursor, ecrãs alternativos, histórico e imagens
-kitty. O renderizador conserva uma imagem em cinzento e redesenha as linhas
+O libghostty mantém células, cursor, ecrãs alternativos e imagens kitty. O
+renderizador conserva uma imagem com oito cinzentos e redesenha as linhas
 alteradas; o backend e-paper do Qt atualiza o painel. Um daemon evdev independente
 trata atalhos globais e alimentação; o systemd gere suspensão e retoma.
 
-Cada terminal limita as alocações centrais a 64 MiB, as imagens kitty a
-16 MiB por ecrã e as imagens sixel retidas a 16 MiB. Renderização e aplicações
-consomem memória adicional. Posições vazias não alocam terminais.
-Nove aplicações grandes podem exceder a RAM disponível.
+Cada terminal limita as alocações centrais a 64 MiB e a entrada kitty bruta a
+16 MiB por ecrã. Píxeis kitty renderizados, sixel e ecrãs ocultos comprimidos
+partilham uma arena DjVu adaptável; os buffers descodificados são temporários.
+A arena cresce conforme necessário e reserva 64 MiB para o sistema.
+Posições vazias não alocam terminais. A renderização e nove aplicações grandes
+ainda podem exceder a RAM disponível.
 
 Imagens temporárias, caches e sessões usam RAM. Software instalado, documentos,
 definições guardadas ao sair e ficheiros escritos por aplicações usam armazenamento

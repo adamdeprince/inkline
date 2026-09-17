@@ -61,8 +61,9 @@ vide ouvre un shell. L'indicateur compte les terminaux ouverts : si seuls 1 et 9
 sont ouverts, le 9 affiche \key{Terminal 2 / 2 · slot 9}. Fermer un shell libère
 son emplacement sans renuméroter les raccourcis.
 
-Chaque terminal a son shell, son répertoire, sa composition en cours, ses images
-et 500 lignes d'historique. Les réglages d'affichage et de saisie sont communs.
+Chaque terminal a son shell, son répertoire, sa composition en cours, son écran
+actif et ses images. L'historique est désactivé pour limiter la RAM. Les réglages
+d'affichage et de saisie sont communs.
 
 \topic{Réglages et affichage}
 Touchez \key{Settings}, à droite de la barre, ou faites
@@ -154,9 +155,8 @@ Choisissez un résultat dans la barre des candidats. Revenez à
 Le choix s'applique partout et s'enregistre à la fermeture d'Inkline.
 
 \topic{Toucher, stylet et presse-papiers}
-\key{Deux doigts verticalement :} parcourez l'historique. Glissez vers le bas
-pour voir les sorties anciennes, vers le haut pour revenir vers l'invite.
-Chaque terminal garde 500 lignes physiques en RAM, en plus de l'écran courant.
+\key{Deux doigts verticalement :} aucun historique n'est conservé, afin
+d'économiser la RAM. Page précédente/suivante atteint toujours l'application.
 
 \key{Deux doigts horizontalement :} changez d'un emplacement par geste.
 Levez les doigts avant le geste suivant. Écartez-les ou rapprochez-les pour
@@ -180,11 +180,16 @@ OSC 52 ne sait pas supprimer son texte.
 \key{Images :} les transferts kitty inline et par mémoire partagée restent en
 RAM. Les modes fichier et fichier temporaire sont désactivés. Sixel fonctionne
 sur demande explicite, mais n'est pas annoncé automatiquement. Les placeholders
-kitty, les animations et certains modes sixel restent inachevés.
+kitty, les animations et certains modes sixel restent inachevés. Une animation
+conservée est figée sur son image courante.
 
 \code{clear} et l'effacement complet retirent texte et images visibles.
-Les images hors écran sont libérées sous pression mémoire. Aucun cache d'images
-sur disque ; les grandes images consomment tout de même la RAM limitée.
+Une image est libérée quand son ancre quitte l'écran actif. L'affichage et le
+stockage utilisent huit gris. Inkline essaie d'abord JB2 sans perte : un plan
+pour une image binaire et trois plans de bits sinon ; IW44 prend le relais si
+la compression est mauvaise. Kitty, sixel et les écrans cachés partagent une
+arène RAM adaptative. Vide au départ, elle grandit avec la RAM disponible et
+évince les données anciennes sous pression. Aucun cache n'est écrit sur disque.
 
 \topic{Clavier USB et machine à écrire}
 Ouvrez \key{Settings → USB (page 3)}. \key{Network} rétablit Ethernet USB ;
@@ -344,15 +349,17 @@ programme à un pseudo-terminal (PTY). Les shells reçoivent
 \code{HOME=/home/root} ; Bash interactif lit \code{~/.bashrc}.
 
 La sortie traverse l'analyseur du terminal et le décodeur sixel. libghostty
-gère cellules, curseur, écrans alternatifs, historique et images kitty.
-Le moteur conserve une image grise et redessine les lignes modifiées ; le
+gère cellules, curseur, écrans alternatifs et images kitty. Le moteur conserve
+une image à huit gris et redessine les lignes modifiées ; le
 backend e-paper Qt met à jour la dalle. Un démon evdev indépendant traite
 les raccourcis globaux et l'alimentation ; systemd gère veille et réveil.
 
-Chaque terminal limite les allocations du cœur à 64 MiB, les images kitty à
-16 MiB par écran et les images sixel conservées à 16 MiB. Le rendu et les
-applications s'ajoutent à ces valeurs. Les emplacements vides n'allouent pas de
-terminal. Neuf grosses applications peuvent dépasser la RAM disponible.
+Chaque terminal limite les allocations du cœur à 64 MiB et l'entrée kitty brute
+à 16 MiB par écran. Les pixels kitty rendus, sixel et les écrans cachés compressés
+partagent une arène DjVu adaptative ; les tampons décodés sont temporaires. Cette
+arène grandit à la demande et réserve 64 MiB au système. Les
+emplacements vides n'allouent pas de terminal. Le rendu et neuf grosses
+applications peuvent encore dépasser la RAM disponible.
 
 Images temporaires, caches et sessions utilisent la RAM. Logiciels installés,
 documents, réglages enregistrés à la sortie et fichiers des applications

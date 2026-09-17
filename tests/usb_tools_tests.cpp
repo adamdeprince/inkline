@@ -110,6 +110,10 @@ int main(int argc, char **argv) {
     recovery.key(event(Qt::Key_Return)); recovery.pause(); recovery.insert("hidden recovery");
     CHECK(!QFile::exists(draft)); recovery.persist(); CHECK(read(draft) == QByteArray("hidden recovery"));
     rmt::UsbTools restored(owner, prefs, clipboard, [] {}, temp.path(), draft);
+    CHECK(restored.document().isEmpty()); // Recovery text is not resident until Typewriter is opened.
+    restored.open(); pump();
+    for (int i = 0; i < 8; ++i) restored.key(event(Qt::Key_Tab));
+    restored.key(event(Qt::Key_Return));
     CHECK(restored.document() == "hidden recovery"); CHECK(restored.dirty());
     std::puts("USB Typewriter: RAM editor, Unicode input, explicit files, shutdown persistence, speed and bulk send passed.");
 }

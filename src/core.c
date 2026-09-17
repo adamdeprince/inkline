@@ -109,7 +109,7 @@ static void install_png_decoder(void) {
 RmtCoreOptions rmt_core_defaults(void) {
     return (RmtCoreOptions){
         .memory_bytes = 128 * MIB, .image_bytes = 32 * MIB,
-        .scrollback_bytes = 8 * MIB, .scrollback_lines = 500, .allow_file_images = false
+        .scrollback_bytes = 0, .scrollback_lines = 0, .allow_file_images = false
     };
 }
 

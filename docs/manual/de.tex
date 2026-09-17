@@ -61,8 +61,9 @@ Es gibt höchstens \key{neun unabhängige Plätze}. Ein leerer Platz öffnet ein
 Shell. Die Anzeige zählt offene Terminals: Sind nur 1 und 9 offen, zeigt Platz 9
 \key{Terminal 2 / 2 · slot 9}. Schließen gibt den Platz frei; die Nummern bleiben stabil.
 
-Jedes Terminal hat Shell, Verzeichnis, laufende Eingabe, Bilder und 500
-Verlaufszeilen für sich. Anzeige- und Eingabemethode gelten für alle Plätze.
+Jedes Terminal hat Shell, Verzeichnis, laufende Eingabe, sichtbaren Bildschirm
+und Bilder für sich. Der Verlauf ist zur Begrenzung des RAM abgeschaltet.
+Anzeige- und Eingabemethode gelten für alle Plätze.
 
 \topic{Einstellungen und Darstellung}
 Tippen Sie rechts unten auf \key{Settings} oder drücken Sie
@@ -155,9 +156,8 @@ im selben Menü kehren Sie zur normalen US-Eingabe zurück. Die Auswahl gilt
 für alle Terminals und wird beim Beenden gespeichert.
 
 \topic{Berührung, Stift und Zwischenablage}
-\key{Zwei Finger auf/ab:} im Verlauf blättern. Nach unten ziehen zeigt ältere
-Ausgabe, nach oben geht es zur Eingabeaufforderung. Jedes Terminal hält
-zusätzlich zum sichtbaren Bildschirm 500 physische Zeilen im RAM.
+\key{Zwei Finger auf/ab:} Es gibt keinen gespeicherten Verlauf, weil dieser zum
+RAM-Sparen abgeschaltet ist. BildAuf/BildAb erreichen weiterhin die laufende App.
 
 \key{Zwei Finger links/rechts:} pro Geste einen Terminalplatz wechseln.
 Vor dem nächsten Wechsel die Finger anheben. Spreizen oder Zusammenziehen
@@ -181,10 +181,16 @@ OSC 52 kann keinen Text im Editor entfernen.
 im RAM. Datei- und temporäre Dateiübertragung sind abgeschaltet. Sixel funktioniert
 bei ausdrücklicher Anforderung, wird aber nicht automatisch angekündigt.
 Kitty-Platzhalter, Animationen und einige Sixel-Modi sind noch unvollständig.
+Eine aufbewahrte Animation wird beim aktuellen Bild eingefroren.
 
 \code{clear} und vollständiges Bildschirmlöschen entfernen sichtbare Bilder
-und Text. Bei Speicherdruck werden Bilder außerhalb des Bildschirms freigegeben.
-Es gibt keinen Bildcache auf dem Datenträger; große Bilder benötigen dennoch RAM.
+und Text. Verlässt der Anker eines Bildes den sichtbaren Bildschirm, wird es
+freigegeben. Anzeige und Speicher verwenden acht Graustufen. Inkline versucht
+zuerst verlustfreies JB2: eine Ebene für zweifarbige Bilder, drei Bitebenen für
+die übrigen Bilder. Bei schlechter Kompression folgt IW44. Kitty, Sixel und
+verdeckte Terminalbilder teilen eine anpassbare RAM-Arena. Sie beginnt leer,
+wächst bei verfügbarem RAM und verdrängt bei Druck die ältesten Daten. Es gibt
+keinen Bildcache auf dem Datenträger.
 
 \topic{USB-Tastatur und Schreibmodus}
 Öffnen Sie \key{Settings → USB (Seite 3)}. \key{Network} stellt USB-Ethernet
@@ -347,15 +353,17 @@ mit einem eigenen Pseudoterminal (PTY). Shells erhalten
 \code{HOME=/home/root}; interaktives Bash liest \code{~/.bashrc}.
 
 Ausgabe durchläuft den Terminalparser und Sixel-Decoder. libghostty verwaltet
-Zellen, Cursor, alternative Bildschirme, Verlauf und Kitty-Bilder. Der Renderer
-hält ein Graustufenbild und zeichnet geänderte Zeilen neu; das Qt-E-Paper-Backend
+Zellen, Cursor, alternative Bildschirme und Kitty-Bilder. Der Renderer hält ein
+Bild mit acht Graustufen und zeichnet geänderte Zeilen neu; das Qt-E-Paper-Backend
 aktualisiert das Panel. Ein eigener evdev-Daemon verarbeitet globale Kürzel
 und die Ein/Aus-Taste; systemd übernimmt Schlafen und Aufwachen.
 
-Pro Terminal sind Kernzuweisungen auf 64 MiB begrenzt, Kitty-Bilder auf
-16 MiB je Bildschirm und aufbewahrte Sixel-Bilder auf 16 MiB. Rendering und
-Apps benötigen zusätzlichen Speicher. Leere Plätze legen kein Terminal an.
-Neun große Apps können den verfügbaren RAM überschreiten.
+Pro Terminal sind Kernzuweisungen auf 64 MiB und rohe Kitty-Eingaben auf 16 MiB
+je Bildschirm begrenzt. Gerenderte Kitty-Bilder, Sixel und komprimierte verdeckte
+Bildschirme teilen eine anpassbare DjVu-Arena; dekodierte Zeichenpuffer sind temporär.
+Die Arena wächst nach Bedarf und hält 64 MiB System-RAM frei.
+Leere Plätze legen kein Terminal an. Rendering und neun große Apps können den
+verfügbaren RAM weiterhin überschreiten.
 
 Temporäre Bilder, Caches und Sitzungen nutzen RAM. Installierte Software,
 Dokumente, beim Beenden gespeicherte Einstellungen und App-Dateien nutzen

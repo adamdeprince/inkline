@@ -48,9 +48,12 @@ copies of scripts, fonts or documents. Making it opt-in is a proposal, not a
 confirmed decision. Do not treat graphics file modes and general file transfer
 as a single feature.
 
-Use a common image renderer for kitty and sixel. Preserve protocol colors
-internally and convert the composed image to grayscale at the display boundary.
-Bound decoded pixels, compressed input, animation frames and total image memory.
+Use a common image renderer for kitty and sixel. Quantize retained pixels to the
+display's eight gray levels. Try a lossless JB2 plane for bilevel images and
+three lossless JB2 bitplanes for other eight-level images; switch to IW44 when
+the plane representation compresses poorly. Store hidden framebuffers and
+protocol images in one bounded, repacking RAM arena. Bound decoded pixels,
+compressed input, animation frames and total image memory.
 Handle limits without silently spilling to flash. Report unsupported kitty
 transports accurately so clients can fall back to inline data.
 
@@ -95,8 +98,9 @@ when implementing those modes and their queries.
 - Provide a persistent Caps Lock/Control toggle. The bottom bar shows Escape,
   battery state, Quit and Settings; Settings can hide it. Ctrl+Shift+B passes
   through unchanged for terminal programs such as Emacs.
-- Keep each terminal's shell, scrollback and graphics independent. Preserve
-  press/repeat/release identity across shortcut and session changes.
+- Keep each terminal's shell, live screen and graphics independent. Disable
+  scrollback to bound memory. Preserve press/repeat/release identity across
+  shortcut and session changes.
 
 ## Wi-Fi control
 

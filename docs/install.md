@@ -138,9 +138,10 @@ Useful controls:
 - Tap **Quit** or press **Ctrl+Shift+Q**, then confirm, to return to notebooks.
   Type `exit` to close one terminal; closing the last one also returns to notebooks.
 - Tap **Esc** or use **Ctrl+[** when your Folio has no Escape key.
-- **Shift+PageUp/PageDown** or **Shift+right Alt/Option+Up/Down** scroll history.
-- Drag two fingers vertically to scroll the 500-line history; swipe them left
-  or right to switch terminals. One finger selects text. The pen reports mouse
+- **Right Alt/Option+Up/Down** sends PageUp/PageDown to the application.
+- Scrollback is disabled to conserve RAM, so vertical two-finger motion has no
+  saved history to reveal. Swipe two fingers left or right to switch terminals.
+  One finger selects text. The pen reports mouse
   events to applications that request them; hold Shift to select text instead.
 - `~/inkline start --rotate 270` reverses landscape orientation; `--rotate 0` uses portrait.
 - `~/inkline start --font-size 32` overrides the saved text size for this launch (6–48 pixels).

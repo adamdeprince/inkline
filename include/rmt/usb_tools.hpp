@@ -64,6 +64,7 @@ private:
     bool typewriter_ = false, files_ = false, ready_ = false, inflight_ = false;
     bool stopping_ = false, dirty_ = false, bulk_ = false, restart_bulk_ = false;
     bool selecting_ = false, live_requested_ = false, remove_draft_on_exit_ = false;
+    bool draft_loaded_ = false;
     QRectF control(int index) const;
     QRectF file_control(int index) const;
     QRectF candidate_box(int index) const;
@@ -90,6 +91,7 @@ private:
     bool load_document();
     bool save_document(const QString &path, bool explicit_save);
     void new_document();
+    void restore_draft();
 };
 }
 #endif

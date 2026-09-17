@@ -19,6 +19,14 @@ available offline. The release also includes their original plain-text files.
   Wuffs no-libc stubs do not override the application's allocator. The source
   bundle includes the patched Ghostty tree, its dependency lockfile, and the
   cached dependency source archives with their original notices and licenses.
+- **DjVuLibre**, GPL-2.0-or-later, copyright 2001 AT&T, 2002 Leon Bottou and
+  Yann Le Cun, with the additional LizardTech notice reproduced in
+  `licenses/DjVuLibre-COPYRIGHT.txt`. Inkline statically links only the
+  in-memory `libdjvulibre` APIs for lossless JB2 and lossy IW44 image retention.
+  The pinned SourceForge 3.5.30 archive has SHA-256
+  `ee5e457d4cfebe566f94b99e5e3d3cc7f5c79ddb741c2ac2ba2e456f00329644`;
+  its included Autoconf metadata still identifies the library as 3.5.29. The
+  exact archive and GPLv2 text are included with the corresponding source.
 - **Sixel decoder**, GPL-3.0-or-later, adapted from the local Goblin Mosh
   development tree, `/Users/adam/dev/mosh/src/terminal/sixel.cc`. The decoder was
   extracted into `src/sixel.cpp`; its mosh-specific state/encoder dependencies

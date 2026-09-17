@@ -48,8 +48,8 @@ committed Unicode text is preserved.
 ## Nine terminals
 
 Left and Right wrap through nine numbered slots. Visiting an empty slot starts a
-shell. Each slot keeps its own programs, working directory, screen, graphics and
-scrollback, and background terminals continue receiving output. The Settings
+shell. Each slot keeps its own programs, working directory, live screen and
+graphics, and background terminals continue receiving output. The Settings
 button shows the active terminal among the number currently open, with a slot label when slots are nonconsecutive; when the bar is hidden, a brief label appears after
 switching terminals.
 
@@ -111,19 +111,10 @@ Font changes remain in RAM and are saved when Inkline exits normally.
 Only a changed preference writes this file; typing, graphics and switching
 terminals do not save it. Ordinary Caps Lock's on/off state starts off each time.
 
-Use **Shift+PageUp/PageDown** or **Shift+Right Alt+Up/Down** to scroll history.
-Right Alt+Up/Down without Shift sends page keys to the current application.
-
-Drag **two fingers down** to reveal older output or **up** to return toward the
-prompt. Inkline distinguishes the shared movement from a pinch and locks the
-gesture once it starts, so small spacing changes do not resize the text. These
-gestures work in portrait and either landscape orientation.
-
-Each terminal retains **500 physical lines of history**, excluding the live
-screen, entirely in RAM. Older lines are discarded; wrapping and font changes
-can change how many physical lines the same text occupies. Off-screen graphics
-can disappear from retained history under memory pressure. Typing returns to
-the live prompt, and full-screen applications keep their usual alternate screen.
+Right Alt+Up/Down sends page keys to the current application. Inkline keeps no
+terminal scrollback, so two-finger vertical motion has no saved history to show.
+This bounds each slot's terminal memory; full-screen applications retain their
+usual alternate screen.
 
 ## Text size
 

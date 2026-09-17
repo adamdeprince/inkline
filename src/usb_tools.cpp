@@ -62,17 +62,6 @@ UsbTools::UsbTools(QObject &owner, Preferences &prefs, Clipboard &clipboard,
       path_entry_(QDir::home().filePath("typewriter.txt")) {
     text_layout_.setDocumentMargin(0);
     text_layout_.setDefaultFont(document_font(27));
-    QFile draft(draft_path_);
-    if (draft.open(QIODevice::ReadOnly)) {
-        QStringDecoder decoder(QStringDecoder::Utf8);
-        const QString restored = decoder.decode(draft.readAll());
-        if (!decoder.hasError()) {
-            document_ = restored;
-            if (document_.startsWith(QChar(0xfeff))) document_.remove(0, 1);
-            cursor_ = anchor_ = document_.size(); dirty_ = true;
-            message_ = "Recovered the RAM editor from its hidden shutdown draft.";
-        }
-    }
     ime_.set_method(prefs_.input_method());
     polling_.setInterval(3000);
     connect(&polling_, &QTimer::timeout, this, [this] { status(); });
@@ -133,6 +122,7 @@ void UsbTools::quiesce() {
     }
 }
 void UsbTools::persist() {
+    if (!draft_loaded_) return;
     if (dirty_) {
         const QString target = file_path_.isEmpty() ? draft_path_ : file_path_;
         if (!save_document(target, false)) throw std::runtime_error(message_.toStdString());
@@ -140,6 +130,19 @@ void UsbTools::persist() {
     if (remove_draft_on_exit_ && !file_path_.isEmpty()) {
         QFile::remove(draft_path_); remove_draft_on_exit_ = false;
     }
+}
+void UsbTools::restore_draft() {
+    if (draft_loaded_) return;
+    draft_loaded_ = true;
+    QFile draft(draft_path_);
+    if (!draft.open(QIODevice::ReadOnly)) return;
+    QStringDecoder decoder(QStringDecoder::Utf8);
+    const QString restored = decoder.decode(draft.readAll());
+    if (decoder.hasError()) return;
+    document_ = restored;
+    if (document_.startsWith(QChar(0xfeff))) document_.remove(0, 1);
+    cursor_ = anchor_ = document_.size(); dirty_ = true;
+    message_ = "Recovered the RAM editor from its hidden shutdown draft.";
 }
 void UsbTools::set_method(int method) { ime_.set_method(method); changed_(); }
 
@@ -503,6 +506,7 @@ UsbTools::Result UsbTools::activate(int index) {
         else if (index <= 6) { prefs_.set_usb_profile(index - 3); }
         else if (index == 7) return Methods;
         else if (index == 8) {
+            restore_draft();
             typewriter_ = true; files_ = false; focus_ = 0;
             message_ = "Editing is in RAM. Live typing starts automatically when Send keyboard is active.";
             if (mode_ == "keyboard") start_writer();

@@ -319,8 +319,8 @@ int main(int argc, char **argv) {
     }
     CHECK(rmt::Preferences(temporary.filePath("tiny.ini")).font_pixels() == 48);
     {
-        // Two fingers drag history naturally; changing their spacing after
-        // scrolling starts must not resize text or change terminals.
+        // With history disabled, vertical two-finger motion is a no-op;
+        // changing finger spacing still must not resize text or switch.
         QQuickWindow window;
         const auto scroll_settings = temporary.filePath("scroll.ini");
         const std::vector<std::string> shell = {"/bin/sh", "-c", "stty -echo; i=0; while [ $i -lt 600 ]; do printf 'line %04d\\r\\n' $i; i=$((i+1)); done; while read line; do :; done"};
@@ -333,7 +333,7 @@ int main(int argc, char **argv) {
             touch(view, QEvent::TouchBegin, {point(view, 1, S::Pressed, 400, 300)});
             touch(view, QEvent::TouchUpdate, {point(view, 1, S::Stationary, 400, 300), point(view, 2, S::Pressed, 600, 300)});
             touch(view, QEvent::TouchUpdate, {point(view, 1, S::Updated, 398, 450), point(view, 2, S::Updated, 602, 450)});
-            CHECK(view.snapshot() != bottom && view.font_pixels() == 24);
+            CHECK(view.snapshot() == bottom && view.font_pixels() == 24);
             touch(view, QEvent::TouchUpdate, {point(view, 1, S::Updated, 330, 480), point(view, 2, S::Updated, 670, 480)});
             CHECK(view.font_pixels() == 24 && view.active_terminal() == 0);
             touch(view, QEvent::TouchUpdate, {point(view, 1, S::Updated, 400, 300), point(view, 2, S::Updated, 600, 300)});

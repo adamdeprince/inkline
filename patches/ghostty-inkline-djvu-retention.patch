@@ -1,0 +1,208 @@
+diff --git a/include/ghostty/vt/kitty_graphics.h b/include/ghostty/vt/kitty_graphics.h
+index 99cee60..66dfc27 100644
+--- a/include/ghostty/vt/kitty_graphics.h
++++ b/include/ghostty/vt/kitty_graphics.h
+@@ -522,6 +522,23 @@ GHOSTTY_API GhosttyKittyGraphicsImage ghostty_kitty_graphics_image(
+     GhosttyKittyGraphics graphics,
+     uint32_t image_id);
+ 
++/**
++ * Release decoded pixels after an embedding renderer has retained the
++ * currently displayed frame in its own compressed memory store.
++ *
++ * Metadata and placements remain resident. The generation must match
++ * GHOSTTY_KITTY_IMAGE_DATA_GENERATION. On success DATA_PTR returns
++ * GHOSTTY_NO_VALUE, animation state is discarded, and a retransmission of
++ * the image ID installs new pixels normally.
++ *
++ * @ingroup kitty_graphics
++ */
++GHOSTTY_API GhosttyResult ghostty_kitty_graphics_image_release_data(
++    GhosttyKittyGraphics graphics,
++    const GhosttyAllocator *allocator,
++    uint32_t image_id,
++    uint64_t generation);
++
+ /**
+  * Get data from a Kitty graphics image.
+  *
+diff --git a/src/lib_vt.zig b/src/lib_vt.zig
+index 058652d..4451041 100644
+--- a/src/lib_vt.zig
++++ b/src/lib_vt.zig
+@@ -388,6 +388,7 @@ comptime {
+             @export(&c.kitty_graphics_image, .{ .name = "ghostty_kitty_graphics_image" });
+             @export(&c.kitty_graphics_image_get, .{ .name = "ghostty_kitty_graphics_image_get" });
+             @export(&c.kitty_graphics_image_get_multi, .{ .name = "ghostty_kitty_graphics_image_get_multi" });
++            @export(&c.kitty_graphics_image_release_data, .{ .name = "ghostty_kitty_graphics_image_release_data" });
+             @export(&c.kitty_graphics_placement_iterator_new, .{ .name = "ghostty_kitty_graphics_placement_iterator_new" });
+             @export(&c.kitty_graphics_placement_iterator_free, .{ .name = "ghostty_kitty_graphics_placement_iterator_free" });
+             @export(&c.kitty_graphics_placement_iterator_set, .{ .name = "ghostty_kitty_graphics_placement_iterator_set" });
+diff --git a/src/terminal/Screen.zig b/src/terminal/Screen.zig
+index 208e276..45c3eb3 100644
+--- a/src/terminal/Screen.zig
++++ b/src/terminal/Screen.zig
+@@ -954,6 +954,15 @@ pub fn cursorDownScroll(self: *Screen) !void {
+             // put it back after calling `eraseRow`.
+             const old_pin = self.cursor.page_pin.*;
+ 
++            // With no history, the first row is discarded rather than moved.
++            // External tracked references anchored there (images and
++            // selections) must not migrate onto the row that replaces it.
++            for (self.pages.tracked_pins.keys()) |pin| {
++                const position = self.pages.pointFromPin(.screen, pin.*) orelse continue;
++                if (position.screen.y == 0) pin.garbage = true;
++            }
++            self.pages.viewport_pin.garbage = false;
++
+             // eraseRow will shift everything below it up.
+             try self.pages.eraseRow(.{ .active = .{} });
+ 
+@@ -1346,7 +1355,12 @@ pub fn cursorScrollRegionUp(self: *Screen, limit: usize) !void {
+             p == pin or
+             p.y < pin.y - limit or
+             p.y > pin.y) continue;
+-        if (p.y == 0) p.x = 0 else p.y -= 1;
++        if (p == self.pages.viewport_pin) continue;
++        if (p.y == pin.y - limit) {
++            // The top row is discarded, so an external reference anchored
++            // there no longer identifies live terminal content.
++            p.garbage = true;
++        } else p.y -= 1;
+     }
+ 
+     // The cursor pin is unchanged, but the Row structure at the pin
+@@ -1377,6 +1391,15 @@ fn cursorScrollRegionUpSlow(self: *Screen, limit: usize) !void {
+     // style accounting.
+     const old_pin = self.cursor.page_pin.*;
+ 
++    // eraseRowBounded moves a pin on the discarded row onto replacement
++    // storage. In a terminal without history that would keep external image
++    // anchors alive forever, so invalidate them before the row is recycled.
++    for (self.pages.tracked_pins.keys()) |p| {
++        if (p == self.cursor.page_pin or p == self.pages.viewport_pin) continue;
++        const position = self.pages.pointFromPin(.active, p.*) orelse continue;
++        if (position.active.y == self.cursor.y - limit) p.garbage = true;
++    }
++
+     try self.pages.eraseRowBounded(
+         .{ .active = .{ .y = @intCast(self.cursor.y - limit) } },
+         limit,
+diff --git a/src/terminal/c/kitty_graphics.zig b/src/terminal/c/kitty_graphics.zig
+index 2bd5e86..d8d77c1 100644
+--- a/src/terminal/c/kitty_graphics.zig
++++ b/src/terminal/c/kitty_graphics.zig
+@@ -207,6 +207,19 @@ pub fn image_get_handle(
+     return storage.images.getPtr(image_id);
+ }
+ 
++pub fn image_release_data(
++    graphics_: KittyGraphics,
++    alloc_: ?*const CAllocator,
++    image_id: u32,
++    generation: u64,
++) callconv(lib.calling_conv) Result {
++    if (comptime !build_options.kitty_graphics) return .no_value;
++    return if (graphics_.releaseImageData(lib.alloc.default(alloc_), image_id, generation))
++        .success
++    else
++        .no_value;
++}
++
+ pub fn image_get(
+     image_: ImageHandle,
+     data: ImageData,
+diff --git a/src/terminal/c/main.zig b/src/terminal/c/main.zig
+index 9966763..466b3b3 100644
+--- a/src/terminal/c/main.zig
++++ b/src/terminal/c/main.zig
+@@ -16,6 +16,7 @@ pub const kitty_graphics_get = kitty_graphics.get;
+ pub const kitty_graphics_image = kitty_graphics.image_get_handle;
+ pub const kitty_graphics_image_get = kitty_graphics.image_get;
+ pub const kitty_graphics_image_get_multi = kitty_graphics.image_get_multi;
++pub const kitty_graphics_image_release_data = kitty_graphics.image_release_data;
+ pub const kitty_graphics_placement_iterator_new = kitty_graphics.placement_iterator_new;
+ pub const kitty_graphics_placement_iterator_free = kitty_graphics.placement_iterator_free;
+ pub const kitty_graphics_placement_iterator_set = kitty_graphics.placement_iterator_set;
+diff --git a/src/terminal/kitty/graphics_image.zig b/src/terminal/kitty/graphics_image.zig
+index 945a127..deda4e5 100644
+--- a/src/terminal/kitty/graphics_image.zig
++++ b/src/terminal/kitty/graphics_image.zig
+@@ -733,11 +733,15 @@ pub const Image = struct {
+         /// Expected decoded byte length for a payload that has not arrived.
+         pending: usize,
+ 
++        /// Pixels retained by an embedding renderer in compressed form.
++        retained: void,
++
+         /// Bytes reserved against the storage limit.
+         pub fn len(self: Data) usize {
+             return switch (self) {
+                 .complete => |data| data.len,
+                 .pending => |expected_len| expected_len,
++                .retained => 0,
+             };
+         }
+ 
+@@ -745,7 +749,7 @@ pub const Image = struct {
+         pub fn bytes(self: Data) ?[]const u8 {
+             return switch (self) {
+                 .complete => |data| data,
+-                .pending => null,
++                .pending, .retained => null,
+             };
+         }
+ 
+@@ -756,7 +760,7 @@ pub const Image = struct {
+         pub fn deinit(self: *Data, alloc: Allocator) void {
+             switch (self.*) {
+                 .complete => |data| if (data.len > 0) alloc.free(data),
+-                .pending => {},
++                .pending, .retained => {},
+             }
+         }
+     };
+diff --git a/src/terminal/kitty/graphics_storage.zig b/src/terminal/kitty/graphics_storage.zig
+index d58c7eb..582642a 100644
+--- a/src/terminal/kitty/graphics_storage.zig
++++ b/src/terminal/kitty/graphics_storage.zig
+@@ -156,6 +156,7 @@ pub const ImageStorage = struct {
+             const expected_len = switch (img.data) {
+                 .complete => return false,
+                 .pending => |len| len,
++                .retained => return false,
+             };
+             if (data.len != expected_len) return false;
+ 
+@@ -960,6 +961,31 @@ pub const ImageStorage = struct {
+         return newest;
+     }
+ 
++    /// Release raw pixels after an embedding renderer has retained the
++    /// currently displayed frame. Metadata and placements remain resident.
++    pub fn releaseImageData(
++        self: *ImageStorage,
++        alloc: Allocator,
++        image_id: u32,
++        generation: u64,
++    ) bool {
++        const img = self.images.getPtr(image_id) orelse return false;
++        if (img.generation != generation or img.renderData().bytes() == null) return false;
++        const bytes = img.storageSize();
++        assert(bytes <= self.total_bytes);
++        self.total_bytes -= bytes;
++        img.data.deinit(alloc);
++        img.data = .retained;
++        if (img.animation) |anim| {
++            anim.deinit(alloc);
++            alloc.destroy(anim);
++            img.animation = null;
++        }
++        img.format = .gray;
++        img.compression = .none;
++        return true;
++    }
++
+     /// Record that the displayed content of an image changed without
+     /// the image being re-added: marks the storage mutated and stamps
+     /// the image with the fresh generation so consumers (e.g. the

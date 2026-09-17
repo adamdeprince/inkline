@@ -5,8 +5,8 @@
 #include "rmt/sixel.hpp"
 #include <array>
 #include <functional>
-#include <memory>
 #include <string_view>
+#include <vector>
 
 namespace rmt {
 
@@ -39,7 +39,7 @@ private:
     State state_ = State::Normal;
     std::array<char, 128> header_{};
     size_t header_size_ = 0;
-    std::unique_ptr<char[]> buffer_;
+    std::vector<char> buffer_;
     size_t limit_, used_ = 0, decoded_ = 0, rejected_ = 0;
     bool discard_ = false;
     sixel::Palette palette_;

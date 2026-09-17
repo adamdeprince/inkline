@@ -61,8 +61,9 @@ vuoto apre una shell. L'indicatore conta i terminali aperti: se sono aperti solo
 1 e 9, il 9 mostra \key{Terminal 2 / 2 · slot 9}. Chiudere una shell libera
 lo slot senza rinumerare le scorciatoie.
 
-Ogni terminale ha shell, directory, composizione di input, immagini e 500 righe
-di cronologia proprie. Le impostazioni di visualizzazione e input sono comuni.
+Ogni terminale ha shell, directory, composizione di input, schermata attiva e
+immagini proprie. La cronologia è disabilitata per limitare la RAM. Le impostazioni
+di visualizzazione e input sono comuni.
 
 \topic{Impostazioni e schermo}
 Tocca \key{Settings}, a destra della barra, oppure premi
@@ -154,9 +155,8 @@ Scegli un risultato nella barra dei candidati. Seleziona
 La scelta vale per tutti i terminali e viene salvata all'uscita da Inkline.
 
 \topic{Tocco, penna e appunti}
-\key{Due dita su/giù:} scorrono la cronologia. Trascina verso il basso per
-l'output precedente e verso l'alto per tornare al prompt. Ogni terminale
-conserva 500 righe fisiche in RAM, oltre alla schermata corrente.
+\key{Due dita su/giù:} non c'è cronologia conservata, per risparmiare RAM.
+PageUp/PageDown raggiungono comunque l'applicazione in esecuzione.
 
 \key{Due dita a sinistra/destra:} cambiano uno slot per gesto.
 Solleva le dita prima di cambiare ancora. Allargale o avvicinale per
@@ -179,11 +179,16 @@ OSC 52 non può cancellare il testo di un editor.
 \key{Grafica:} i trasferimenti kitty inline e tramite memoria condivisa restano
 in RAM. Le modalità file e file temporaneo sono disabilitate. Sixel funziona
 su richiesta esplicita, ma non viene annunciato automaticamente. I segnaposto
-kitty, le animazioni e alcune modalità sixel sono ancora incompleti.
+kitty, le animazioni e alcune modalità sixel sono ancora incompleti. Un'animazione
+conservata viene bloccata sul fotogramma corrente.
 
 \code{clear} e la cancellazione dell'intero schermo rimuovono testo e immagini
-visibili. Le immagini fuori schermo vengono liberate quando la memoria scarseggia.
-Non esiste una cache su disco; le immagini grandi consumano comunque la RAM limitata.
+visibili. Un'immagine viene liberata quando il suo ancoraggio esce dalla schermata
+attiva. Schermo e memoria usano otto grigi. Inkline prova prima JB2 senza perdita:
+un piano per immagini binarie e tre piani di bit per le altre; usa IW44 se la
+compressione è scarsa. Kitty, sixel e schermate nascoste condividono un'arena RAM
+adattiva. Parte vuota, cresce con la RAM disponibile ed espelle i dati meno recenti
+sotto pressione. Non esiste una cache su disco.
 
 \topic{Tastiera USB e macchina da scrivere}
 Apri \key{Settings → USB (pagina 3)}. \key{Network} ripristina Ethernet USB;
@@ -346,15 +351,17 @@ a uno pseudoterminale (PTY) separato. Le shell ricevono
 \code{HOME=/home/root}; Bash interattivo legge \code{~/.bashrc}.
 
 L'output passa nell'analizzatore del terminale e nel decoder sixel. libghostty
-gestisce celle, cursore, schermate alternative, cronologia e immagini kitty.
-Il renderer conserva un'immagine grigia e ridisegna le righe cambiate; il backend
+gestisce celle, cursore, schermate alternative e immagini kitty. Il renderer
+conserva un'immagine a otto grigi e ridisegna le righe cambiate; il backend
 e-paper Qt aggiorna il pannello. Un demone evdev indipendente gestisce scorciatoie
 globali e accensione; systemd gestisce sospensione e ripresa.
 
-Ogni terminale limita le allocazioni del nucleo a 64 MiB, le immagini kitty
-a 16 MiB per schermata e le immagini sixel conservate a 16 MiB. Rendering e
-app richiedono memoria aggiuntiva. Gli slot vuoti non allocano terminali.
-Nove app grandi possono superare la RAM disponibile.
+Ogni terminale limita le allocazioni del nucleo a 64 MiB e l'ingresso kitty
+grezzo a 16 MiB per schermata. Pixel kitty renderizzati, sixel e schermate nascoste
+compresse condividono un'arena DjVu adattiva; i buffer decodificati sono temporanei.
+L'arena cresce su richiesta e mantiene 64 MiB liberi per il sistema.
+Gli slot vuoti non allocano terminali. Rendering e nove app grandi possono ancora
+superare la RAM disponibile.
 
 Immagini temporanee, cache e sessioni usano RAM. Software installato, documenti,
 impostazioni salvate all'uscita e file scritti dalle app usano memoria persistente.

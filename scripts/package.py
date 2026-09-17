@@ -10,6 +10,8 @@ import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
+DJVU_ARCHIVE_NAME = "djvulibre-3.5.30.tar.gz"
+DJVU_SHA256 = "ee5e457d4cfebe566f94b99e5e3d3cc7f5c79ddb741c2ac2ba2e456f00329644"
 
 
 def digest(path):
@@ -55,6 +57,11 @@ def main():
     dist = ROOT / "build/dist"
     dist.mkdir(parents=True, exist_ok=True)
     tracked_files, tracked_directories = repository_files()
+    djvu_source = ROOT / "dependency-sources" / DJVU_ARCHIVE_NAME
+    if not djvu_source.is_file():
+        djvu_source = ROOT / ".cache/djvulibre" / DJVU_ARCHIVE_NAME
+    if not djvu_source.is_file() or digest(djvu_source) != DJVU_SHA256:
+        raise SystemExit(f"Missing or changed pinned DjVuLibre source: {DJVU_ARCHIVE_NAME}")
     with tempfile.TemporaryDirectory(prefix=".package-", dir=dist) as temp:
         stage = Path(temp) / "inkline"
         stage.mkdir()
@@ -76,6 +83,7 @@ def main():
             "name": "Inkline", "version": version, "maturity": "preview",
             "model": "reMarkable 2", "firmware_line": "3.27", "target_firmware": "3.27.3.0",
             "qt_abi": "6.8", "ghostty_commit": "448062571c5edf010b7490d06869b88b5ebf8f80",
+            "djvulibre_archive": DJVU_ARCHIVE_NAME, "djvulibre_sha256": DJVU_SHA256,
             "license": "GPL-3.0-or-later",
         }, indent=2) + "\n")
         with tarfile.open(stage / "inkline-source.tar.gz", "w:gz") as source:
@@ -89,6 +97,7 @@ def main():
                             return None
                     return info
                 source.add(ROOT / name, arcname="inkline-source/" + name, filter=source_filter)
+            source.add(djvu_source, arcname="inkline-source/dependency-sources/" + DJVU_ARCHIVE_NAME)
         ghostty = ROOT / ".cache/ghostty"
         if not ghostty.is_dir():
             ghostty = ROOT / "build/tablet/_deps/ghostty-src"
@@ -101,10 +110,12 @@ def main():
         # This project's dedicated Zig cache holds the hash-addressed source
         # archives used by the pinned engine (including Unicode dependencies).
         dependencies = ROOT / ".cache/zig-global/p"
+        dependency_sources = stage / "dependency-sources"
+        dependency_sources.mkdir()
+        shutil.copy2(djvu_source, dependency_sources / DJVU_ARCHIVE_NAME)
         if dependencies.is_dir():
-            (stage / "dependency-sources").mkdir()
             for archive in sorted(dependencies.glob("*.tar.gz")):
-                shutil.copy2(archive, stage / "dependency-sources" / archive.name)
+                shutil.copy2(archive, dependency_sources / archive.name)
         # Include the exact patched upstream tree as well as its dependency
         # lockfile. Build caches and Git metadata are never part of a release.
         with tarfile.open(stage / "ghostty-source.tar.gz", "w:gz") as source:

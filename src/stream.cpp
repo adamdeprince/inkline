@@ -1,7 +1,6 @@
 #include "rmt/stream.hpp"
 #include <algorithm>
 #include <cstring>
-#include <new>
 #include <stdexcept>
 #include <utility>
 
@@ -20,6 +19,7 @@ void Stream::reset() {
     state_ = State::Normal;
     header_size_ = used_ = 0;
     discard_ = false;
+    std::vector<char>().swap(buffer_);
     palette_ = sixel::Palette();
     if (control_) control_("\033c");
     ghostty_terminal_reset(terminal_);
@@ -30,20 +30,20 @@ void Stream::append(char byte) {
     if (used_ == limit_) {
         discard_ = true;
         used_ = 0;
+        std::vector<char>().swap(buffer_);
         return;
     }
-    buffer_[used_++] = byte;
+    try { buffer_.push_back(byte); ++used_; }
+    catch (const std::bad_alloc &) { discard_ = true; used_ = 0; std::vector<char>().swap(buffer_); }
 }
 
 void Stream::start_sixel() {
     state_ = State::Sixel;
     used_ = 0;
     discard_ = header_size_ > limit_;
-    if (!discard_ && !buffer_) buffer_.reset(new (std::nothrow) char[limit_]);
-    if (!buffer_) discard_ = true;
     if (!discard_) {
-        std::memcpy(buffer_.get(), header_.data(), header_size_);
-        used_ = header_size_;
+        try { buffer_.assign(header_.data(), header_.data() + header_size_); used_ = buffer_.size(); }
+        catch (const std::bad_alloc &) { discard_ = true; std::vector<char>().swap(buffer_); }
     }
     header_size_ = 0;
 }
@@ -51,6 +51,7 @@ void Stream::start_sixel() {
 void Stream::cancel_sixel() {
     ++rejected_;
     used_ = 0;
+    std::vector<char>().swap(buffer_);
     discard_ = false;
     state_ = State::Normal;
 }
@@ -65,13 +66,14 @@ void Stream::finish_sixel() {
         const uint32_t background = uint32_t(bg.r) << 16 | uint32_t(bg.g) << 8 | bg.b;
         std::string error;
         try {
-            success = sixel::decode({buffer_.get(), used_}, bitmap, error, background, &palette_);
+            success = sixel::decode({buffer_.data(), used_}, bitmap, error, background, &palette_);
         } catch (const std::bad_alloc &) {
             // Memory pressure drops this image; framing still recovers at ST.
         }
     }
     used_ = 0;
     discard_ = false;
+    std::vector<char>().swap(buffer_);
     if (success) {
         ++decoded_;
         handler_(std::move(bitmap));

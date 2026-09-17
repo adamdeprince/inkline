@@ -12,7 +12,7 @@ namespace {
 void check(GhosttyResult result) { if (result != GHOSTTY_SUCCESS) throw std::runtime_error("Terminal renderer allocation failed"); }
 QColor gray(GhosttyColorRgb c) { const int g = qGray(c.r, c.g, c.b); return QColor(g, g, g); }
 }
-Renderer::Renderer(RmtCore &core, int pixels, size_t sixel_budget) : core_(core), terminal_(rmt_core_terminal(&core)), sixel_budget_(sixel_budget) {
+Renderer::Renderer(RmtCore &core, int pixels) : core_(core), terminal_(rmt_core_terminal(&core)) {
     static const int cjk_font = QFontDatabase::addApplicationFont(QCoreApplication::applicationDirPath() + "/assets/fonts/NotoSansMonoCJKsc-Regular.otf");
     static const int symbol_font = QFontDatabase::addApplicationFont(QCoreApplication::applicationDirPath() + "/assets/fonts/NotoSansSymbols2-Regular.otf");
     static const int unifont = QFontDatabase::addApplicationFont(QCoreApplication::applicationDirPath() + "/assets/fonts/Unifont-18.0.01.otf");
@@ -40,6 +40,9 @@ Renderer::~Renderer() {
     // Destruction must not invalidate a render state that is about to be
     // released (or allow an error-returning C API to escape a destructor).
     while (!sixels_.empty()) drop_sixel(sixels_.begin());
+    auto &arena = shared_image_arena();
+    arena.erase(sleeping_surface_);
+    for (const auto &[id, cached] : kitty_images_) { (void)id; arena.erase(cached.image); }
     ghostty_kitty_graphics_placement_iterator_free(placements_);
     ghostty_render_state_row_cells_free(cells_);
     ghostty_render_state_row_iterator_free(row_);
@@ -52,6 +55,7 @@ void Renderer::set_font_size(int pixels) {
     ch_ = metrics.height() + 2;
     ascent_ = metrics.ascent() + 1;
     surface_ = {};
+    shared_image_arena().erase(sleeping_surface_); sleeping_surface_ = {};
     if (render_) invalidate();
 }
 void Renderer::set_text_darkness(int value) {
@@ -88,6 +92,7 @@ void Renderer::resize(int width, int height) {
     check(ghostty_terminal_resize(terminal_, cols_, rows_, cw_, ch_));
     rmt_core_maintain(&core_, false);
     surface_ = {};
+    shared_image_arena().erase(sleeping_surface_); sleeping_surface_ = {};
     invalidate();
 }
 void Renderer::invalidate() {
@@ -96,7 +101,8 @@ void Renderer::invalidate() {
     check(ghostty_render_state_set(render_, GHOSTTY_RENDER_STATE_OPTION_DIRTY, &dirty));
 }
 void Renderer::drop_sixel(std::deque<Overlay>::iterator it) {
-    sixel_bytes_ -= size_t(it->image.sizeInBytes());
+    sixel_bytes_ = it->bytes > sixel_bytes_ ? 0 : sixel_bytes_ - it->bytes;
+    shared_image_arena().erase(it->image);
     ghostty_tracked_grid_ref_free(it->anchor);
     sixels_.erase(it);
 }
@@ -129,6 +135,21 @@ void Renderer::control(std::string_view sequence) {
     clear_sixel();
     invalidate();
 }
+void Renderer::hibernate() {
+    if (surface_.isNull()) return;
+    render();
+    auto &arena = shared_image_arena();
+    arena.erase(sleeping_surface_);
+    sleeping_surface_ = arena.store(surface_);
+    if (sleeping_surface_) surface_ = {};
+}
+void Renderer::resume() {
+    if (!surface_.isNull() || !sleeping_surface_) return;
+    auto &arena = shared_image_arena();
+    surface_ = arena.load(sleeping_surface_);
+    arena.erase(sleeping_surface_);
+    sleeping_surface_ = {};
+}
 bool Renderer::visible(const Overlay &overlay) const {
     GhosttyTerminalScreen screen{};
     GhosttyTerminalScrollbar scrollbar{};
@@ -138,33 +159,25 @@ bool Renderer::visible(const Overlay &overlay) const {
     if (screen != overlay.screen || !ghostty_tracked_grid_ref_has_value(overlay.anchor) ||
         ghostty_tracked_grid_ref_point(overlay.anchor, GHOSTTY_POINT_TAG_SCREEN, &pos) != GHOSTTY_SUCCESS) return false;
     const int64_t y = (int64_t(pos.y) - int64_t(scrollbar.offset)) * ch_;
-    return y < int64_t(rows_) * ch_ && y + overlay.image.height() > 0;
+    return y < int64_t(rows_) * ch_ && y + overlay.height > 0;
 }
 void Renderer::reclaim(bool pressure) {
     pressure = pressure || rmt_core_under_pressure(&core_);
     rmt_core_maintain(&core_, pressure);
-    const bool near_limit = sixel_bytes_ >= sixel_budget_ - sixel_budget_ / 4;
-    const size_t target = pressure ? 0 : near_limit ? sixel_budget_ / 2 : sixel_bytes_;
+    shared_image_arena().reclaim(pressure);
     for (size_t i = 0; i < sixels_.size();) {
         const auto it = sixels_.begin() + qsizetype(i);
-        if (!ghostty_tracked_grid_ref_has_value(it->anchor) || (sixel_bytes_ > target && !visible(*it))) drop_sixel(it);
+        if (!shared_image_arena().contains(it->image) || !ghostty_tracked_grid_ref_has_value(it->anchor) || !visible(*it)) drop_sixel(it);
         else ++i;
     }
 }
 void Renderer::sixel(sixel::Bitmap &&bitmap) {
     reclaim(false);
-    const size_t budget = sixel_budget_;
-    const size_t bytes = bitmap.rgba.size();
-    if (!bytes || bytes > budget) return;
-    while (!sixels_.empty() && (sixel_bytes_ + bytes > budget || sixels_.size() >= 128)) {
-        auto victim = std::find_if(sixels_.begin(), sixels_.end(), [this](const Overlay &s) { return !visible(s); });
-        drop_sixel(victim == sixels_.end() ? sixels_.begin() : victim);
-    }
+    if (bitmap.rgba.empty()) return;
     QImage image(reinterpret_cast<const uchar *>(bitmap.rgba.data()), int(bitmap.width),
                  int(bitmap.height), int(bitmap.width * 4), QImage::Format_RGBA8888);
-    // Own exactly one retained copy, independent of the decoder's staging buffer.
-    image = image.copy();
-    if (image.isNull()) return;
+    const auto retained = shared_image_arena().store(image);
+    if (!retained) return;
     uint16_t x = 0, y = 0;
     ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_CURSOR_X, &x);
     ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &y);
@@ -172,11 +185,14 @@ void Renderer::sixel(sixel::Bitmap &&bitmap) {
     point.tag = GHOSTTY_POINT_TAG_ACTIVE;
     point.value.coordinate = {x, y};
     GhosttyTrackedGridRef anchor = nullptr;
-    if (ghostty_terminal_grid_ref_track(terminal_, point, &anchor) != GHOSTTY_SUCCESS) return;
+    if (ghostty_terminal_grid_ref_track(terminal_, point, &anchor) != GHOSTTY_SUCCESS) {
+        shared_image_arena().erase(retained); return;
+    }
     GhosttyTerminalScreen screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
     ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
-    sixels_.push_back({std::move(image), anchor, screen});
-    sixel_bytes_ += bytes;
+    const size_t retained_bytes = shared_image_arena().bytes(retained);
+    sixels_.push_back({retained, retained_bytes, int(bitmap.width), int(bitmap.height), anchor, screen});
+    sixel_bytes_ += retained_bytes;
     invalidate();
     // Leave the cursor on the row below the image, scrolling normally.
     const std::string advance(size_t((bitmap.height + ch_ - 1) / ch_), '\n');
@@ -253,6 +269,61 @@ void Renderer::cells(QPainter &p, const GhosttyRenderStateColors &colors, bool b
         }
     }
 }
+QImage Renderer::kitty_image(GhosttyKittyGraphics graphics, GhosttyKittyGraphicsImage image, uint32_t id) {
+    uint64_t generation = 0;
+    if (ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_GENERATION, &generation) != GHOSTTY_SUCCESS)
+        return {};
+    auto cached = kitty_images_.find(id);
+    if (cached != kitty_images_.end() && cached->second.generation != generation) {
+        shared_image_arena().erase(cached->second.image);
+        kitty_images_.erase(cached); cached = kitty_images_.end();
+    }
+    if (cached != kitty_images_.end()) return shared_image_arena().load(cached->second.image);
+
+    uint32_t width = 0, height = 0;
+    size_t len = 0;
+    const uint8_t *data = nullptr;
+    GhosttyKittyImageFormat format{};
+    ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_WIDTH, &width);
+    ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_HEIGHT, &height);
+    ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_FORMAT, &format);
+    ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_DATA_PTR, &data);
+    ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_DATA_LEN, &len);
+    QImage::Format qformat = QImage::Format_Invalid;
+    unsigned bpp = 0;
+    switch (format) {
+    case GHOSTTY_KITTY_IMAGE_FORMAT_RGBA: qformat = QImage::Format_RGBA8888; bpp = 4; break;
+    case GHOSTTY_KITTY_IMAGE_FORMAT_RGB: qformat = QImage::Format_RGB888; bpp = 3; break;
+    case GHOSTTY_KITTY_IMAGE_FORMAT_GRAY: qformat = QImage::Format_Grayscale8; bpp = 1; break;
+    default: break;
+    }
+    if (!bpp || !data || uint64_t(width) * height * bpp != len || width > 8192 || height > 8192) return {};
+    const QImage pixels(data, int(width), int(height), int(width * bpp), qformat);
+    const auto retained = shared_image_arena().store(pixels);
+    if (!retained) return {};
+    QImage decoded = shared_image_arena().load(retained);
+    if (decoded.isNull() || ghostty_kitty_graphics_image_release_data(
+            graphics, rmt_core_allocator(&core_), id, generation) != GHOSTTY_SUCCESS) {
+        shared_image_arena().erase(retained); return {};
+    }
+    kitty_images_.emplace(id, KittyImage{generation, retained});
+    return decoded;
+}
+
+void Renderer::reap_kitty(GhosttyKittyGraphics graphics) {
+    for (auto it = kitty_images_.begin(); it != kitty_images_.end();) {
+        const auto image = ghostty_kitty_graphics_image(graphics, it->first);
+        uint64_t generation = 0;
+        const bool stale = !image ||
+            ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_GENERATION, &generation) != GHOSTTY_SUCCESS ||
+            generation != it->second.generation || !shared_image_arena().contains(it->second.image);
+        if (stale) {
+            shared_image_arena().erase(it->second.image);
+            it = kitty_images_.erase(it);
+        } else ++it;
+    }
+}
+
 void Renderer::kitty(QPainter &p, GhosttyKittyPlacementLayer layer) {
     GhosttyKittyGraphics graphics = nullptr;
     if (ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &graphics) != GHOSTTY_SUCCESS) return;
@@ -266,25 +337,8 @@ void Renderer::kitty(QPainter &p, GhosttyKittyPlacementLayer layer) {
         if (!image || ghostty_kitty_graphics_placement_render_info(placements_, image, terminal_, &info) != GHOSTTY_SUCCESS || !info.viewport_visible) continue;
         ghostty_kitty_graphics_placement_get(placements_, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_X_OFFSET, &xo);
         ghostty_kitty_graphics_placement_get(placements_, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_Y_OFFSET, &yo);
-        uint32_t width = 0, height = 0;
-        size_t len = 0;
-        const uint8_t *data = nullptr;
-        GhosttyKittyImageFormat format{};
-        ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_WIDTH, &width);
-        ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_HEIGHT, &height);
-        ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_FORMAT, &format);
-        ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_DATA_PTR, &data);
-        ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_DATA_LEN, &len);
-        QImage::Format qformat = QImage::Format_Invalid;
-        unsigned bpp = 0;
-        switch (format) {
-        case GHOSTTY_KITTY_IMAGE_FORMAT_RGBA: qformat = QImage::Format_RGBA8888; bpp = 4; break;
-        case GHOSTTY_KITTY_IMAGE_FORMAT_RGB: qformat = QImage::Format_RGB888; bpp = 3; break;
-        case GHOSTTY_KITTY_IMAGE_FORMAT_GRAY: qformat = QImage::Format_Grayscale8; bpp = 1; break;
-        default: break;
-        }
-        if (!bpp || !data || uint64_t(width) * height * bpp != len || width > 8192 || height > 8192) continue;
-        const QImage pixels(data, int(width), int(height), int(width * bpp), qformat);
+        const QImage pixels = kitty_image(graphics, image, id);
+        if (pixels.isNull()) continue;
         p.drawImage(QRectF(double(info.viewport_col) * cw_ + xo, double(info.viewport_row) * ch_ + yo,
                            info.pixel_width, info.pixel_height), pixels,
                     QRectF(info.source_x, info.source_y, info.source_width, info.source_height));
@@ -301,6 +355,7 @@ QRect Renderer::render() {
         ghostty_kitty_graphics_get(graphics, GHOSTTY_KITTY_GRAPHICS_DATA_GENERATION, &generation);
     if (generation != kitty_generation_) {
         kitty_generation_ = generation;
+        if (graphics) reap_kitty(graphics);
         dirty = GHOSTTY_RENDER_STATE_DIRTY_FULL;
         check(ghostty_render_state_set(render_, GHOSTTY_RENDER_STATE_OPTION_DIRTY, &dirty));
     }
@@ -338,16 +393,18 @@ QRect Renderer::render() {
     GhosttyTerminalScrollbar scrollbar{};
     ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &scrollbar);
     for (auto it = sixels_.begin(); it != sixels_.end();) {
-        if (!ghostty_tracked_grid_ref_has_value(it->anchor)) {
-            sixel_bytes_ -= size_t(it->image.sizeInBytes());
-            ghostty_tracked_grid_ref_free(it->anchor);
-            it = sixels_.erase(it);
+        if (!shared_image_arena().contains(it->image) || !ghostty_tracked_grid_ref_has_value(it->anchor)) {
+            const auto victim = it++;
+            drop_sixel(victim);
             continue;
         }
         GhosttyPointCoordinate pos{};
         if (screen == it->screen && ghostty_tracked_grid_ref_point(it->anchor, GHOSTTY_POINT_TAG_SCREEN, &pos) == GHOSTTY_SUCCESS) {
             const int64_t y = (int64_t(pos.y) - int64_t(scrollbar.offset)) * ch_;
-            if (y < surface_.height() && y + it->image.height() > 0) p.drawImage(QPoint(pos.x * cw_, int(y)), it->image);
+            if (y < surface_.height() && y + it->height > 0) {
+                const QImage image = shared_image_arena().load(it->image);
+                if (!image.isNull()) p.drawImage(QPoint(pos.x * cw_, int(y)), image);
+            }
         }
         ++it;
     }
@@ -369,6 +426,18 @@ QRect Renderer::render() {
         p.drawRect(QRect(cursor.viewport_x * cw_ + 1, cursor.viewport_y * ch_ + 1, cw_ - 2, ch_ - 2));
     }
     p.end();
+    // Keep the live framebuffer in the same canonical eight-level form as
+    // retained frames. Besides matching the panel, this makes terminal text
+    // and equations lossless when the frame is stored as three JB2 planes.
+    for (const QRect &rect : changed) {
+        for (int y = rect.top(); y <= rect.bottom(); ++y) {
+            auto *row = surface_.scanLine(y);
+            for (int x = rect.left(); x <= rect.right(); ++x) {
+                const int level = (int(row[x]) * 7 + 127) / 255;
+                row[x] = uchar((level * 255 + 3) / 7);
+            }
+        }
+    }
     ghostty_render_state_clean(render_);
     return changed.boundingRect();
 }
