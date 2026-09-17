@@ -11,7 +11,7 @@ and firmware lines are not supported by this installer.
 
 ## Install
 
-Download the **[Inkline 0.4.6 preview](https://github.com/adamdeprince/inkline/releases/tag/v0.4.6)**
+Download the **[Inkline 0.4.7 preview](https://github.com/adamdeprince/inkline/releases/tag/v0.4.7)**
 and follow the [installation procedure](docs/install.md). The prebuilt ARM bundle
 includes the installer, launcher, uninstall script, checksums, source archives
 and licenses. No compiler, SDK or third-party package manager is needed to install it.

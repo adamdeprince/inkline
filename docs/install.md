@@ -29,9 +29,9 @@ a convenience in the development setup, not an installer requirement.
 
 On your computer, download `inkline-rm2.tar.gz` and
 `inkline-rm2.tar.gz.sha256` from the
-[0.4.6 preview release](https://github.com/adamdeprince/inkline/releases/tag/v0.4.6).
+[0.4.7 preview release](https://github.com/adamdeprince/inkline/releases/tag/v0.4.7).
 Use the attached Inkline bundle; GitHub's automatically generated source-code
-archives do not contain the compiled application. The bundle is about 90 MiB
+archives do not contain the compiled application. The bundle is about 98 MiB
 and includes the installer, uninstall script, source archives and licenses.
 Installation needs SSH and SCP on your computer, with no SDK, compiler or
 additional tablet package manager.
@@ -39,12 +39,12 @@ additional tablet package manager.
 Alternatively, download both files from a terminal on your computer:
 
 ```sh
-curl -fLO https://github.com/adamdeprince/inkline/releases/download/v0.4.6/inkline-rm2.tar.gz
-curl -fLO https://github.com/adamdeprince/inkline/releases/download/v0.4.6/inkline-rm2.tar.gz.sha256
+curl -fLO https://github.com/adamdeprince/inkline/releases/download/v0.4.7/inkline-rm2.tar.gz
+curl -fLO https://github.com/adamdeprince/inkline/releases/download/v0.4.7/inkline-rm2.tar.gz.sha256
 ```
 
 The same files are mirrored under
-[`inkline.goblinreactor.com/downloads/v0.4.6/`](https://inkline.goblinreactor.com/downloads/v0.4.6/inkline-rm2.tar.gz).
+[`inkline.goblinreactor.com/downloads/v0.4.7/`](https://inkline.goblinreactor.com/downloads/v0.4.7/inkline-rm2.tar.gz).
 To compile the application yourself, see [building from source](#building-from-source).
 
 ## 3. Check, then install
