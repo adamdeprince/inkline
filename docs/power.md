@@ -5,6 +5,13 @@ systemd. The next press wakes it. Shells, editor buffers, images and settings
 stay in RAM. Sleep does not stop Inkline or save preferences. Network sessions
 may reconnect or time out according to the remote program.
 
+Before requesting suspend, Inkline replaces the terminal with a full-screen,
+high-contrast sleep panel and waits for Qt to submit the e-paper frame. That
+panel remains visible without refreshes while the tablet sleeps. When suspend
+returns after wake, the helper restores the terminal. It also restores the
+terminal immediately when another service's inhibitor rejects the request, so
+the panel never falsely reports that the tablet is asleep.
+
 The target tablet's logind `HandlePowerKey` setting is `ignore`; xochitl
 normally handles the button itself. Its SNVS power-key input is a separate
 evdev device with no keyboard modifier keys. The global launcher discovers
@@ -19,9 +26,10 @@ events. This prevents the wake gesture from putting the tablet straight back
 to sleep, including a wake button held through the debounce period.
 
 `power-control.sh` checks that Inkline is active and xochitl is inactive,
-serializes requests with a `/run` lock and calls `systemctl suspend`. On wake,
-the daemon requests a full redraw, except while a native shortcut app still
-owns the display. No persistent runtime state or logs are created by the helper.
+serializes requests with a `/run` lock, requests the sleep panel and calls
+`systemctl suspend`. On wake, the helper and daemon request a full redraw,
+except while a native shortcut app still owns the display. No persistent
+runtime state or logs are created by the helper.
 Existing system sleep hooks and other programs' inhibitors remain in effect.
 
 The terminal and native app wrappers inhibit `idle`, `handle-power-key` and

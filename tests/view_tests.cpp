@@ -76,6 +76,20 @@ int main(int argc, char **argv) {
     QTemporaryDir temporary; CHECK(temporary.isValid());
     const auto settings = temporary.filePath("settings.ini");
     {
+        QQuickWindow window;
+        rmt::TerminalView view(window.contentItem(), 24, true, temporary.filePath("sleep.ini"));
+        view.setSize(QSizeF(1000, 750)); view.layout(); view.start();
+        const auto awake = view.snapshot();
+        view.prepare_sleep(); CHECK(view.sleep_indicator_visible());
+        const auto asleep = view.snapshot();
+        CHECK(asleep != awake);
+        CHECK(asleep.pixelColor(500, 290) == QColor(Qt::black));
+        if (const auto path = qgetenv("INKLINE_SLEEP_SCREENSHOT"); !path.isEmpty())
+            CHECK(asleep.save(QString::fromUtf8(path)));
+        view.redraw(); CHECK(!view.sleep_indicator_visible());
+        CHECK(view.snapshot() == awake);
+    }
+    {
         const auto path = temporary.filePath("licenses.ini");
         QQuickWindow window;
         rmt::TerminalView view(window.contentItem(), 24, true, path);

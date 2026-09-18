@@ -19,11 +19,21 @@ fi
 exec 8>/run/inkline-power.lock
 flock -n -x 8 || exit 0
 if ! systemctl is-active --quiet inkline-shortcut-app.service; then
-    "$bundle/inkline" --pause-usb >/dev/null 2>&1 || :
+    "$bundle/inkline" --prepare-sleep >/dev/null 2>&1 || :
 fi
 if [ -f /run/inkline-usb/type.lock ]; then
     "$bundle/usb/keyboard-send" --stop >/dev/null 2>&1 || :
 fi
 # Respect other programs' sleep inhibitors. Our session inhibits idle and
 # logind's key handling, but deliberately permits explicit system suspend.
-systemctl --no-ask-password --check-inhibitors=yes suspend
+if systemctl --no-ask-password --check-inhibitors=yes suspend; then
+    result=0
+else
+    result=$?
+fi
+# systemctl returns after wake, or immediately when an inhibitor rejects sleep.
+# In both cases the live terminal must replace the retained sleep panel.
+if ! systemctl is-active --quiet inkline-shortcut-app.service; then
+    "$bundle/inkline" --redraw >/dev/null 2>&1 || :
+fi
+exit "$result"

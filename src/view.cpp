@@ -373,6 +373,7 @@ public:
     qreal unicode_drag_y = 0;
     QString unicode_hex;
     bool demo;
+    bool sleep_indicator = false;
     std::vector<std::string> shell;
     QTimer repaint, toast, autoscroll, maintenance, battery_poll;
     BatteryInfo battery;
@@ -854,6 +855,32 @@ public:
     }
     void paint(QPainter &p) {
         p.fillRect(view.boundingRect(), Qt::white);
+        if (sleep_indicator) {
+            const auto bounds = view.boundingRect();
+            const qreal shortest = std::min(bounds.width(), bounds.height());
+            const qreal icon_size = std::clamp(shortest * 0.20, qreal(120), qreal(240));
+            const QPointF center(bounds.center().x(), bounds.center().y() - icon_size * 0.55);
+            const QRectF icon(center.x() - icon_size / 2, center.y() - icon_size / 2,
+                              icon_size, icon_size);
+            p.setRenderHint(QPainter::Antialiasing, true);
+            p.setPen(QPen(Qt::black, std::max<qreal>(8, icon_size * 0.075),
+                          Qt::SolidLine, Qt::RoundCap));
+            p.setBrush(Qt::NoBrush);
+            p.drawArc(icon, 35 * 16, 290 * 16);
+            p.drawLine(QPointF(center.x(), icon.top() - icon_size * 0.05),
+                       QPointF(center.x(), center.y() + icon_size * 0.08));
+            p.setRenderHint(QPainter::Antialiasing, false);
+            p.setPen(Qt::black);
+            font(p, std::clamp(int(shortest * 0.070), 46, 82), true);
+            const QRectF title(24, center.y() + icon_size * 0.72,
+                               bounds.width() - 48, 100);
+            p.drawText(title, Qt::AlignHCenter | Qt::AlignTop, "INKLINE IS ASLEEP");
+            font(p, std::clamp(int(shortest * 0.030), 24, 36));
+            const QRectF help(24, title.bottom() + 18, bounds.width() - 48, 60);
+            p.drawText(help, Qt::AlignHCenter | Qt::AlignTop,
+                       "Press the power button to wake");
+            return;
+        }
         if (sessions[active]) {
             const auto &image = sessions[active]->frame();
             const QRectF terminal(margin, margin, image.width(), image.height());
@@ -1262,7 +1289,17 @@ bool TerminalView::open_program(const std::vector<std::string> &command) {
     }
     d_->tell("All nine terminals are open; close one before launching another program"); return false;
 }
+void TerminalView::prepare_sleep() {
+    d_->cancel_pointer();
+    d_->usb.quiesce();
+    for (const auto &release : d_->input.reset())
+        if (release.terminal >= 0 && release.terminal < TERMINALS && d_->sessions[release.terminal])
+            d_->sessions[release.terminal]->key(release);
+    d_->sleep_indicator = true;
+    update();
+}
 void TerminalView::redraw() {
+    d_->sleep_indicator = false;
     d_->cancel_pointer();
     if (d_->usb.typewriter()) d_->usb.pause();
     for (const auto &release : d_->input.reset()) if (release.terminal >= 0 && release.terminal < TERMINALS && d_->sessions[release.terminal]) d_->sessions[release.terminal]->key(release);
@@ -1277,6 +1314,7 @@ bool TerminalView::settings_open() const { return d_->overlay == Private::Overla
 bool TerminalView::licenses_open() const { return d_->overlay == Private::Overlay::Licenses; }
 bool TerminalView::unicode_keyboard_open() const { return d_->overlay == Private::Overlay::Unicode; }
 bool TerminalView::quit_confirmation_open() const { return d_->overlay == Private::Overlay::Quit; }
+bool TerminalView::sleep_indicator_visible() const { return d_->sleep_indicator; }
 void TerminalView::keyPressEvent(QKeyEvent *event) { d_->guarded([&] { d_->key(*event); }); event->accept(); }
 void TerminalView::keyReleaseEvent(QKeyEvent *event) { d_->guarded([&] { d_->key(*event); }); event->accept(); }
 void TerminalView::focusOutEvent(QFocusEvent *event) {

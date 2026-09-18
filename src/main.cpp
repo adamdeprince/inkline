@@ -96,7 +96,7 @@ int main(int argc, char **argv) {
     }
     const auto control_path = qEnvironmentVariable("INKLINE_CONTROL_SOCKET", "/run/inkline/control");
     // Control clients need only Qt Core/Network; never connect to the display.
-    if (argc >= 2 && (std::strcmp(argv[1], "--open-program") == 0 || std::strcmp(argv[1], "--redraw") == 0 || std::strcmp(argv[1], "--pause-usb") == 0)) {
+    if (argc >= 2 && (std::strcmp(argv[1], "--open-program") == 0 || std::strcmp(argv[1], "--redraw") == 0 || std::strcmp(argv[1], "--pause-usb") == 0 || std::strcmp(argv[1], "--prepare-sleep") == 0)) {
         QCoreApplication app(argc, argv);
         QJsonArray request; request.append(QString::fromLocal8Bit(argv[1]));
         for (int i = 2; i < argc; ++i) request.append(QString::fromLocal8Bit(argv[i]));
@@ -188,14 +188,19 @@ int main(int argc, char **argv) {
                     QObject::connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
                     QTimer::singleShot(5000, socket, &QLocalSocket::disconnectFromServer);
                     QObject::connect(socket, &QLocalSocket::readyRead, &item, [&, socket] {
+                        if (socket->property("inklineProcessed").toBool()) return;
                         if (socket->bytesAvailable() > control_max_packet) { socket->disconnectFromServer(); return; }
                         if (!socket->canReadLine()) return;
+                        socket->setProperty("inklineProcessed", true);
                         const auto request = QJsonDocument::fromJson(socket->readLine()).array();
                         bool ok = false;
+                        bool wait_for_sleep_frame = false;
                         if (request.size() == 1 && request[0] == "--redraw") {
                             try { item.redraw(); ok = true; } catch (...) { ok = false; }
                         } else if (request.size() == 1 && request[0] == "--pause-usb") {
                             try { item.pause_usb(); ok = true; } catch (...) { ok = false; }
+                        } else if (request.size() == 1 && request[0] == "--prepare-sleep") {
+                            try { item.prepare_sleep(); ok = true; wait_for_sleep_frame = true; } catch (...) { ok = false; }
                         }
                         // Up to 64 registered argv entries, plus the four
                         // literal Bash wrapper entries used by the launcher.
@@ -209,8 +214,15 @@ int main(int argc, char **argv) {
                             if (valid_command && !command.empty() && !command[0].empty())
                                 try { ok = item.open_program(command); } catch (...) { ok = false; }
                         }
-                        socket->write(ok ? "OK\n" : "Cannot open program; all nine terminals may be in use.\n");
-                        socket->disconnectFromServer();
+                        const auto reply = [socket, ok] {
+                            socket->write(ok ? "OK\n" : "Cannot process Inkline control request.\n");
+                            socket->disconnectFromServer();
+                        };
+                        // Suspending immediately can freeze the previous e-paper frame.
+                        // Let Qt submit the sleep panel and give the crisp waveform time
+                        // to settle before the helper receives its acknowledgement.
+                        if (wait_for_sleep_frame && ok) QTimer::singleShot(750, socket, reply);
+                        else reply();
                     });
                 }
             });

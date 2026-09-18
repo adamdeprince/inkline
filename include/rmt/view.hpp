@@ -22,6 +22,7 @@ public:
     bool wifi_settings_open() const;
     void select_terminal(int index);
     bool open_program(const std::vector<std::string> &command);
+    void prepare_sleep();
     void redraw();
     void pause_usb();
     void send_text(std::string_view text);
@@ -32,6 +33,7 @@ public:
     bool licenses_open() const;
     bool unicode_keyboard_open() const;
     bool quit_confirmation_open() const;
+    bool sleep_indicator_visible() const;
     int font_pixels() const;
     int text_darkness() const;
     int minimum_contrast() const;

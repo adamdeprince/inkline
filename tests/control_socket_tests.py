@@ -31,7 +31,12 @@ with tempfile.TemporaryDirectory(prefix="inkline-control-", dir="/tmp") as direc
             assert request(invalid) != b"OK\n", invalid
         assert request(["--redraw"]) == b"OK\n"
         assert request(["--pause-usb"]) == b"OK\n"
+        before = time.monotonic()
+        assert request(["--prepare-sleep"]) == b"OK\n"
+        assert time.monotonic() - before >= 0.65, "sleep acknowledgement did not wait for the e-paper frame"
+        assert request(["--redraw"]) == b"OK\n"
         assert request(["--pause-usb", "unexpected"]) != b"OK\n"
+        assert request(["--prepare-sleep", "unexpected"]) != b"OK\n"
         # A maximum-length binding plus Bash's four fixed argv entries.
         assert request(["--open-program", "/bin/bash", "-ic", 'exec "$@"', "inkline-shortcut", "echo", *(["x"] * 63)]) == b"OK\n"
         for _ in range(7):

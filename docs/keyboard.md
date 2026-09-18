@@ -277,8 +277,10 @@ the update mode to Crisp; explicitly saved values take precedence.
 ## Power button and sleep
 
 Press and release the tablet's physical power button to suspend, and press it
-again to wake. Inkline and its shells remain in RAM. No notebook handoff or
-settings save occurs during sleep; network connections may need to reconnect.
+again to wake. A high-contrast sleep panel stays on the e-paper display until
+the terminal is restored after wake. If an inhibitor refuses suspension, the
+terminal returns immediately. Inkline and its shells remain in RAM. No notebook
+handoff or settings save occurs during sleep; network connections may need to reconnect.
 The launcher ignores the wake press and release to avoid immediately sleeping
 again. Leave about two seconds after waking before requesting another sleep.
 After an upgrade, quit and reopen Inkline once: an already running old launcher

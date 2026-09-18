@@ -4,14 +4,14 @@ Inkline is a terminal for **reMarkable 2**, built with **libghostty-vt** and the
 stock Qt e-paper backend. It is designed for Type Folio and external USB
 keyboards, with kitty graphics and an initial sixel implementation.
 
-**Version 0.4.6 is a preview.** The main artifact is the repeatable
+**Version 0.4.8 is a preview.** The main artifact is the repeatable
 [installation procedure](docs/install.md), including preflight, launch, recovery
 and uninstall. It targets firmware **3.27**, tested on **3.27.3.0**. Other models
 and firmware lines are not supported by this installer.
 
 ## Install
 
-Download the **[Inkline 0.4.7 preview](https://github.com/adamdeprince/inkline/releases/tag/v0.4.7)**
+Download the **[Inkline 0.4.8 preview](https://github.com/adamdeprince/inkline/releases/tag/v0.4.8)**
 and follow the [installation procedure](docs/install.md). The prebuilt ARM bundle
 includes the installer, launcher, uninstall script, checksums, source archives
 and licenses. No compiler, SDK or third-party package manager is needed to install it.
@@ -103,8 +103,10 @@ Swipe two fingers left for the next terminal, or right for the previous one.
 Single-finger drags select text; the pen reports mouse events to applications that enable them. Shift+pen forces selection.
 
 Press and release the physical power button to suspend, then press again to
-wake. Open shells and editor buffers remain in RAM; network connections may
-need to reconnect. Quit and reopen Inkline after updating to enable this behavior.
+wake. Inkline paints a high-contrast sleep screen before suspension and restores
+the terminal after wake or a rejected suspend. Open shells and editor buffers
+remain in RAM; network connections may need to reconnect. Quit and reopen
+Inkline after updating to enable this behavior.
 New terminals print a short guide with a tiny Goblin logo and the current
 Caps Lock setting. The logo is displayed through inline kitty graphics in RAM.
 Settings also selects **Romaji, Pinyin, Zhuyin, Wubi**, or **US-International**
@@ -240,6 +242,9 @@ caches. `~/inkline type` and `inkline-type` remain compatibility aliases. The
 installation, covers editor use, host setup, recovery, and command-line sending.
 
 ## Validation
+
+For 0.4.8, host tests also cover the retained e-paper sleep panel, delayed
+suspend acknowledgement, wake restoration and rejected-suspend restoration.
 
 For 0.4.7, host tests cover lossless JB2, the IW44 fallback for poorly
 compressing bilevel and eight-level images, adaptive-arena resizing, eviction
