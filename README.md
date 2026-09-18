@@ -4,14 +4,14 @@ Inkline is a terminal for **reMarkable 2**, built with **libghostty-vt** and the
 stock Qt e-paper backend. It is designed for Type Folio and external USB
 keyboards, with kitty graphics and an initial sixel implementation.
 
-**Version 0.4.8 is a preview.** The main artifact is the repeatable
+**Version 0.4.9 is a preview.** The main artifact is the repeatable
 [installation procedure](docs/install.md), including preflight, launch, recovery
 and uninstall. It targets firmware **3.27**, tested on **3.27.3.0**. Other models
 and firmware lines are not supported by this installer.
 
 ## Install
 
-Download the **[Inkline 0.4.8 preview](https://github.com/adamdeprince/inkline/releases/tag/v0.4.8)**
+Download the **[Inkline 0.4.9 preview](https://github.com/adamdeprince/inkline/releases/tag/v0.4.9)**
 and follow the [installation procedure](docs/install.md). The prebuilt ARM bundle
 includes the installer, launcher, uninstall script, checksums, source archives
 and licenses. No compiler, SDK or third-party package manager is needed to install it.
@@ -242,6 +242,10 @@ caches. `~/inkline type` and `inkline-type` remain compatibility aliases. The
 installation, covers editor use, host setup, recovery, and command-line sending.
 
 ## Validation
+
+For 0.4.9, the hotkey daemon no longer repaints during the reMarkable 2's
+intermediate deep-to-shallow sleep transition. The blocking suspend helper
+restores the terminal only after the complete systemd operation returns.
 
 For 0.4.8, host tests also cover the retained e-paper sleep panel, delayed
 suspend acknowledgement, wake restoration and rejected-suspend restoration.

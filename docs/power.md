@@ -20,15 +20,18 @@ without assuming a fixed event number or grabbing input exclusively.
 
 `PowerKey` accepts a release only after an observed press, ignores autorepeat,
 and resets after dropped events. `ResumeGuard` compares `CLOCK_BOOTTIME` with
-`CLOCK_MONOTONIC`, which excludes suspended time. A resume resets pending
+`CLOCK_MONOTONIC`, which excludes suspended time. A clock jump resets pending
 presses and blocks power actions for two seconds before processing queued
-events. This prevents the wake gesture from putting the tablet straight back
-to sleep, including a wake button held through the debounce period.
+events. It never requests a repaint: reMarkable 2 can briefly exit deep sleep
+before entering shallow sleep, and a repaint at that intermediate transition
+would overwrite the retained sleep panel. This debounce still prevents the
+wake gesture from putting the tablet straight back to sleep.
 
 `power-control.sh` checks that Inkline is active and xochitl is inactive,
 serializes requests with a `/run` lock, requests the sleep panel and calls
-`systemctl suspend`. On wake, the helper and daemon request a full redraw,
-except while a native shortcut app still owns the display. No persistent
+`systemctl suspend`. On wake, the helper requests a full redraw only after the
+complete systemd suspend operation returns, except while a native shortcut app
+still owns the display. No persistent
 runtime state or logs are created by the helper.
 Existing system sleep hooks and other programs' inhibitors remain in effect.
 

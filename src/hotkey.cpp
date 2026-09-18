@@ -243,7 +243,11 @@ int daemon(const std::string &directory) {
         const auto monotonic = clock_ms(CLOCK_MONOTONIC);
         if (resume_guard.observe(clock_ms(CLOCK_BOOTTIME), monotonic)) {
             for (auto &keyboard : keyboards) keyboard.snapshot();
-            spawn({power_control, "resume"});
+            // reMarkable 2 can leave deep sleep briefly before entering its
+            // final shallow sleep state. Treat the clock jump only as an input
+            // debounce signal: repainting here would overwrite the retained
+            // sleep panel during that intermediate transition. The blocking
+            // power-control helper redraws after systemctl suspend truly returns.
         }
         return monotonic;
     };
