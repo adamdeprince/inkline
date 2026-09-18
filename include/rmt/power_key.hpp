@@ -30,14 +30,24 @@ public:
         const bool resumed = initialized_ && offset - offset_ >= 100;
         initialized_ = true;
         offset_ = offset;
-        if (resumed) block(monotonic_ms);
+        if (resumed) {
+            block(monotonic_ms);
+            redraw_at_ = monotonic_ms + 2000;
+            redraw_pending_ = true;
+        }
         return resumed;
     }
     void block(std::int64_t monotonic_ms) { until_ = monotonic_ms + 2000; }
     bool blocked(std::int64_t monotonic_ms) const { return monotonic_ms < until_; }
+    bool redraw_due(std::int64_t monotonic_ms) {
+        if (!redraw_pending_ || monotonic_ms < redraw_at_) return false;
+        redraw_pending_ = false;
+        return true;
+    }
 private:
     bool initialized_ = false;
-    std::int64_t offset_ = 0, until_ = 0;
+    bool redraw_pending_ = false;
+    std::int64_t offset_ = 0, until_ = 0, redraw_at_ = 0;
 };
 
 }

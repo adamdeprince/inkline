@@ -22,6 +22,9 @@ int main() {
     assert(!guard.blocked(13000));
     assert(guard.observe(71000, 11010)); // One minute suspended.
     assert(guard.blocked(11010));
+    assert(!guard.redraw_due(13009));
+    assert(guard.redraw_due(13010));
+    assert(!guard.redraw_due(13010)); // One repaint per completed wake.
     key.reset();
     assert(!key.event(1, !guard.blocked(11010))); // Wake press.
     assert(!key.event(2, !guard.blocked(13020))); // Held through debounce.
@@ -29,6 +32,10 @@ int main() {
     assert(!guard.observe(73010, 13020));
     assert(!key.event(1, !guard.blocked(13020)));
     assert(key.event(0, !guard.blocked(13100))); // A fresh deliberate press.
-    assert(guard.observe(74010, 13030)); // Another resume rearms the guard.
+    assert(guard.observe(74010, 13030)); // An intermediate resume arms repaint.
+    assert(!guard.redraw_due(15029));
+    assert(guard.observe(78030, 14030)); // Final wake restarts the delay.
+    assert(!guard.redraw_due(16029));
+    assert(guard.redraw_due(16030));
     std::puts("Power release, autorepeat, dropped events and wake suppression passed.");
 }

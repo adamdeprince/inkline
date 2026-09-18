@@ -244,10 +244,9 @@ int daemon(const std::string &directory) {
         if (resume_guard.observe(clock_ms(CLOCK_BOOTTIME), monotonic)) {
             for (auto &keyboard : keyboards) keyboard.snapshot();
             // reMarkable 2 can leave deep sleep briefly before entering its
-            // final shallow sleep state. Treat the clock jump only as an input
-            // debounce signal: repainting here would overwrite the retained
-            // sleep panel during that intermediate transition. The blocking
-            // power-control helper redraws after systemctl suspend truly returns.
+            // final shallow sleep state. ResumeGuard restarts a monotonic
+            // repaint delay on every clock jump. Monotonic time then freezes
+            // in shallow sleep, so the panel cannot be overwritten there.
         }
         return monotonic;
     };
@@ -280,6 +279,7 @@ int daemon(const std::string &directory) {
             if (lost) { close(keyboards[i].fd); keyboards[i].fd = -1; }
         }
         keyboards.erase(std::remove_if(keyboards.begin(), keyboards.end(), [](const Keyboard &keyboard) { return keyboard.fd < 0; }), keyboards.end());
+        if (resume_guard.redraw_due(monotonic)) spawn({power_control, "resume"});
         if (recover) emergency_recover();
         else for (const auto &trigger : triggers) {
             if (trigger.type == Trigger::Terminal) launch_terminal();

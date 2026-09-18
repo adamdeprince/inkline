@@ -27,12 +27,14 @@ fi
 # Respect other programs' sleep inhibitors. Our session inhibits idle and
 # logind's key handling, but deliberately permits explicit system suspend.
 if systemctl --no-ask-password --check-inhibitors=yes suspend; then
-    result=0
+    # An accepted request can return before the kernel finishes entering sleep.
+    # The hotkey daemon restores the terminal only after monotonic time has run
+    # continuously following the final wake transition.
+    exit 0
 else
     result=$?
 fi
-# systemctl returns after wake, or immediately when an inhibitor rejects sleep.
-# In both cases the live terminal must replace the retained sleep panel.
+# A rejected request never produces a resume clock jump, so clear the panel now.
 if ! systemctl is-active --quiet inkline-shortcut-app.service; then
     "$bundle/inkline" --redraw >/dev/null 2>&1 || :
 fi

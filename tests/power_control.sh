@@ -42,8 +42,7 @@ test ! -e "$stage/actions" # During service handoff, notebooks retain the key.
 rm "$stage/xochitl.service"
 sh "$stage/helper.sh" sleep
 test "$(cat "$stage/actions")" = 'inkline --prepare-sleep
---no-ask-password --check-inhibitors=yes suspend
-inkline --redraw'
+--no-ask-password --check-inhibitors=yes suspend'
 rm "$stage/actions"
 touch "$stage/fail-suspend"
 if sh "$stage/helper.sh" sleep; then echo 'Failed suspend was accepted' >&2; exit 1; fi
