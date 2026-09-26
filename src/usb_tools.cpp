@@ -1,4 +1,5 @@
 #include "rmt/usb_tools.hpp"
+#include "rmt/settings_navigation.hpp"
 #include <QAbstractTextDocumentLayout>
 #include <QCoreApplication>
 #include <QDir>
@@ -63,10 +64,18 @@ UsbTools::UsbTools(QObject &owner, Preferences &prefs, Clipboard &clipboard,
     text_layout_.setDocumentMargin(0);
     text_layout_.setDefaultFont(document_font(27));
     ime_.set_method(prefs_.input_method());
-    polling_.setInterval(3000);
+    delay_save_.setSingleShot(true); delay_save_.setInterval(700);
+    connect(&delay_save_, &QTimer::timeout, this, [this] { save_modem(); });
+    polling_.setInterval(1000);
     connect(&polling_, &QTimer::timeout, this, [this] { status(); });
     connect(&status_, &QProcess::finished, this, [this](int code, QProcess::ExitStatus exit) {
         mode_ = code == 0 && exit == QProcess::NormalExit ? QString::fromUtf8(status_.readAllStandardOutput()).trimmed() : "unavailable";
+        modem_ = read_modem();
+        if (!number_dirty_) number_entry_ = modem_.number;
+        if (!delay_dirty_ && !delay_drag_) idle_entry_ = modem_.idle_seconds;
+        radio_ = read_radio();
+        if (!radio_dirty_) radio_name_ = radio_.name;
+        if (!visible_controls().contains(focus_)) focus_ = 0;
         if (mode_ != "keyboard" && writer_.state() != QProcess::NotRunning) fail_writer("USB mode changed. Typing stopped.");
         else if (mode_ == "keyboard" && typewriter_ && live_requested_ && writer_.state() == QProcess::NotRunning) start_writer();
         changed_();
@@ -78,6 +87,17 @@ UsbTools::UsbTools(QObject &owner, Preferences &prefs, Clipboard &clipboard,
         action_timeout_.stop();
         const auto output = QString::fromUtf8(action_.readAllStandardOutput() + action_.readAllStandardError()).trimmed().left(600);
         message_ = output.isEmpty() ? (code == 0 && exit == QProcess::NormalExit ? "USB mode changed." : "USB mode change failed.") : output;
+        if (code == 0 && exit == QProcess::NormalExit) {
+            if (saving_delay_ >= 0) {
+                if (number_entry_ == saving_number_) number_dirty_ = false;
+                if (idle_entry_ == saving_delay_) delay_dirty_ = false;
+            }
+            if (action_.arguments().value(1) == "gotenna-settings" && radio_name_ == saving_radio_name_) {
+                radio_dirty_ = false;
+            }
+        }
+        saving_delay_ = -1; saving_radio_name_.clear();
+        if (delay_pending_) { delay_pending_ = false; QTimer::singleShot(0, this, [this] { save_modem(); }); }
         status(); changed_();
     });
     connect(&action_, &QProcess::errorOccurred, this, [this] { action_timeout_.stop(); message_ = "Could not run the installed USB helper."; changed_(); });
@@ -113,7 +133,7 @@ UsbTools::~UsbTools() {
 }
 
 void UsbTools::open() { focus_ = 0; ime_.set_method(prefs_.input_method()); status(); polling_.start(); }
-void UsbTools::close() { polling_.stop(); live_requested_ = false; stop_writer(); typewriter_ = files_ = false; ime_.reset(); }
+void UsbTools::close() { cancel_drag(); if (delay_save_.isActive()) { delay_save_.stop(); save_modem(); } polling_.stop(); live_requested_ = false; stop_writer(); typewriter_ = files_ = false; ime_.reset(); }
 void UsbTools::pause() { live_requested_ = false; stop_writer(); message_ = "Live USB typing is paused. Editing remains in RAM."; changed_(); }
 void UsbTools::quiesce() {
     pause();
@@ -150,12 +170,29 @@ void UsbTools::status() {
     if (status_.state() != QProcess::NotRunning || action_.state() != QProcess::NotRunning) return;
     status_.start("/bin/sh", {directory_ + "/inkline-usb", "state"});
 }
-void UsbTools::change_mode(const QString &mode) {
+void UsbTools::change_mode(const QString &mode, const QStringList &arguments, const QByteArray &input) {
     if (action_.state() != QProcess::NotRunning) return;
     live_requested_ = false; stop_writer();
     if (status_.state() != QProcess::NotRunning) status_.kill();
-    message_ = "Changing USB mode…";
-    action_.start("/bin/sh", {directory_ + "/inkline-usb", mode}); action_timeout_.start(); changed_();
+    saving_delay_ = -1; saving_radio_name_.clear();
+    if (mode == "modem-settings" || (mode == "modem-policy" && arguments.value(0) != "off")) {
+        saving_number_ = arguments.value(arguments.size() - 2); saving_delay_ = arguments.last().toInt();
+    }
+    if (mode == "gotenna-settings") { saving_radio_name_ = radio_name_; }
+    message_ = mode.startsWith("modem-") ? "Updating modem…" : mode.startsWith("gotenna-") ? "Updating goTenna…" : "Changing USB mode…";
+    QStringList command{directory_ + "/inkline-usb", mode}; command.append(arguments);
+    action_.start("/bin/sh", command);
+    if (!input.isEmpty()) { action_.write(input); action_.closeWriteChannel(); }
+    action_timeout_.start(); changed_();
+}
+void UsbTools::save_modem() {
+    delay_save_.stop();
+    if (action_.state() != QProcess::NotRunning) { delay_pending_ = true; return; }
+    change_mode("modem-settings", {number_entry_, QString::number(idle_entry_)});
+}
+void UsbTools::save_radio() {
+    QJsonObject profile{{"nodeName", radio_name_}};
+    change_mode("gotenna-settings", {}, QJsonDocument(profile).toJson(QJsonDocument::Compact) + '\n');
 }
 void UsbTools::start_writer() {
     live_requested_ = true;
@@ -263,7 +300,8 @@ void UsbTools::insert_document(const QString &value, bool transmit) {
     changed_();
 }
 void UsbTools::insert(const QString &text) {
-    if (files_) { path_entry_ += text; changed_(); }
+    if (!typewriter_ && mode_ == "modem" && focus_ == 13) { number_entry_ = (number_entry_ + text).left(33); number_dirty_ = true; changed_(); }
+    else if (files_) { path_entry_ += text; changed_(); }
     else insert_document(text);
 }
 void UsbTools::move_cursor(int position, bool selecting) {
@@ -316,6 +354,14 @@ void UsbTools::new_document() {
 }
 
 void UsbTools::clipboard(InputAction action) {
+    if (!typewriter_) {
+        if (action == InputAction::Paste && mode_ == "gotenna" && focus_ == 23) {
+            radio_name_ = (radio_name_ + QString::fromUtf8(clipboard_.text()).trimmed()).left(32); radio_dirty_ = true;
+        } else if (action == InputAction::Paste && mode_ == "modem" && focus_ == 13) {
+            number_entry_ = (number_entry_ + QString::fromUtf8(clipboard_.text()).trimmed()).left(33); number_dirty_ = true;
+        }
+        changed_(); return;
+    }
     if (files_) {
         if (action == InputAction::Paste) path_entry_ += QString::fromUtf8(clipboard_.text());
         else if (action == InputAction::Copy) clipboard_.set(path_entry_.toUtf8());
@@ -338,12 +384,34 @@ void UsbTools::clipboard(InputAction action) {
 
 QRectF UsbTools::control(int index) const {
     const qreal x = panel_.left() + 22, width = panel_.width() - 44;
-    if (typewriter_) { const qreal w = (width - 32) / 5; return {x + index * (w + 8), panel_.bottom() - 72, w, 50}; }
-    if (index <= 2) { const qreal w = (width - 20) / 3; return {x + index * (w + 10), panel_.top() + 150, w, 56}; }
-    if (index >= 3 && index <= 6) { const qreal w = (width - 24) / 4; return {x + (index - 3) * (w + 8), panel_.top() + 260, w, 52}; }
-    if (index == 7) return {x, panel_.top() + 408, width, 52};
-    if (index == 8) return {x, panel_.top() + 474, width, 56};
-    return {index == 9 ? x : panel_.right() - 160, panel_.bottom() - 70, index == 9 ? 270.0 : 138.0, 48};
+    if (index >= 30 && index < 35) return SettingsNavigation::button(panel_, index - 30);
+    if (typewriter_) { const qreal w = (width - 32) / 5; return {x + index * (w + 8), panel_.bottom() - 132, w, 50}; }
+    if (index <= 3 || index == 22) { const qreal w = (width - 32) / 5; return {x + (index == 22 ? 4 : index) * (w + 8), panel_.top() + 84, w, 56}; }
+    if (index >= 4 && index <= 7) { const qreal w = (width - 24) / 4; return {x + (index - 4) * (w + 8), panel_.top() + 264, w, 52}; }
+    if (index == 8) return {x, panel_.top() + (mode_ == "host" ? 264 : 430), width, 52};
+    if (index == 9) return {x, panel_.top() + 494, width, 56};
+    if (index == 13) return {x, panel_.top() + 264, width - 148, 52};
+    if (index == 14) return {panel_.right() - 154, panel_.top() + 264, 132, 52};
+    if (index >= 15 && index <= 17) { const qreal w = (width - 16) / 3; return {x + (index - 15) * (w + 8), panel_.top() + 372, w, 56}; }
+    if (index == 18) return {x, panel_.top() + 484, width, 72};
+    if (index == 19 || index == 20) return {panel_.right() - 294 + (index - 19) * 140, panel_.bottom() - 336, 132, 48};
+    if (index == 23) return {x, panel_.top() + 264, width, 52};
+    if (index >= 25 && index <= 27) { const qreal w = (width - 20) / 3; return {x + (index - 25) * (w + 10), panel_.top() + 442, w, 52}; }
+    return {};
+}
+QList<int> UsbTools::visible_controls() const {
+    if (typewriter_) return {0, 1, 2, 3, 4, 30, 31, 32, 33, 34};
+    QList<int> result{0, 1, 2, 3, 22};
+    if (mode_ == "keyboard") result.append({4, 5, 6, 7, 8, 9});
+    else if (mode_ == "host") result.append(8);
+    else if (mode_ == "modem") {
+        result.append({13, 14, 15, 16, 17});
+        if (modem_.policy == "auto") result.append(18);
+        result.append({19, 20});
+    }
+    if (mode_ == "gotenna") result.append({23, 25, 26, 27});
+    result.append({30, 31, 32, 33, 34});
+    return result;
 }
 QRectF UsbTools::file_control(int index) const {
     const qreal x = panel_.left() + 22, width = panel_.width() - 44;
@@ -351,11 +419,11 @@ QRectF UsbTools::file_control(int index) const {
     if (index >= 1 && index <= 3) { const qreal w = (width - 20) / 3; return {x + (index - 1) * (w + 10), panel_.top() + 214, w, 54}; }
     if (index >= 4 && index <= 8) { const qreal w = (width - 32) / 5; return {x + (index - 4) * (w + 8), panel_.top() + 330, w, 52}; }
     if (index == 9) return {x, panel_.top() + 416, width, 60};
-    return {panel_.right() - 190, panel_.bottom() - 74, 168, 52};
+    return {panel_.right() - 190, panel_.bottom() - 134, 168, 52};
 }
 QRectF UsbTools::candidate_box(int index) const {
     const qreal w = (panel_.width() - 44) / 9;
-    return {panel_.left() + 22 + index * w, panel_.bottom() - 184, w, 42};
+    return {panel_.left() + 22 + index * w, panel_.bottom() - 244, w, 42};
 }
 
 void UsbTools::update_layout() {
@@ -385,15 +453,33 @@ int UsbTools::hit_test(const QPointF &point) {
     const auto local = point - editor_box_.topLeft() - QPointF(10, 8) + QPointF(0, scroll_y_);
     return std::clamp(text_layout_.documentLayout()->hitTest(local, Qt::FuzzyHit), 0, int(document_.size()));
 }
+QRectF UsbTools::delay_track() const { const auto box = control(18); return {box.left() + 18, box.top() + 18, box.width() - 36, 4}; }
+void UsbTools::slide_delay(const QPointF &point) {
+    const auto track = delay_track();
+    const auto ratio = std::clamp((point.x() - track.left()) / track.width(), qreal(0), qreal(1));
+    const int value = int(std::lround(ratio * 20)) * 15;
+    if (value != idle_entry_) { idle_entry_ = value; delay_dirty_ = true; changed_(); }
+}
 bool UsbTools::begin_drag(const QPointF &point) {
+    if (!typewriter_ && mode_ == "modem" && modem_.policy == "auto" && control(18).contains(point)) {
+        delay_save_.stop(); delay_before_ = idle_entry_; delay_drag_ = true; focus_ = 18; slide_delay(point); return true;
+    }
     if (!editor_page() || !editor_box_.contains(point) || bulk_) return false;
     selecting_ = true; cursor_ = anchor_ = hit_test(point); ensure_cursor_visible(); changed_(); return true;
 }
 void UsbTools::drag(const QPointF &point) {
+    if (delay_drag_) { slide_delay(point); return; }
     if (!selecting_) return;
     cursor_ = hit_test(point); ensure_cursor_visible(); changed_();
 }
-void UsbTools::end_drag(const QPointF &point) { if (selecting_) { drag(point); selecting_ = false; } }
+void UsbTools::end_drag(const QPointF &point) {
+    if (delay_drag_) { slide_delay(point); delay_drag_ = false; if (idle_entry_ != delay_before_) save_modem(); return; }
+    if (selecting_) { drag(point); selecting_ = false; }
+}
+void UsbTools::cancel_drag() {
+    if (delay_drag_) { idle_entry_ = delay_before_; delay_drag_ = false; delay_dirty_ = idle_entry_ != modem_.idle_seconds; changed_(); }
+    selecting_ = false;
+}
 void UsbTools::scroll(qreal pixels) {
     if (!editor_page()) return;
     update_layout();
@@ -403,6 +489,7 @@ void UsbTools::scroll(qreal pixels) {
 
 void UsbTools::paint(QPainter &p, const QRectF &panel) {
     panel_ = panel; p.fillRect(panel, Qt::white); p.setPen(QPen(Qt::black, 2)); p.drawRect(panel);
+    SettingsNavigation::paint(p, panel, SettingsNavigation::Usb, focus_ - 30);
     if (typewriter_ && files_) {
         font(p, 30, true); p.drawText(QRectF(panel.left() + 22, panel.top() + 18, panel.width() - 44, 48), Qt::AlignVCenter, "Typewriter · Files and send");
         font(p, 20); p.drawText(QRectF(panel.left() + 22, panel.top() + 72, panel.width() - 44, 42), Qt::TextWordWrap,
@@ -417,7 +504,7 @@ void UsbTools::paint(QPainter &p, const QRectF &panel) {
         font(p, 21, true); p.drawText(QRectF(panel.left() + 22, panel.top() + 286, panel.width() - 44, 30), "Whole-document speed");
         for (int i = 0; i < 5; ++i) button(p, file_control(i + 4), QString("%1 cps").arg(speeds[i]), speed_ == speeds[i], focus_ == i + 4);
         button(p, file_control(9), bulk_ ? "Stop sending document" : "Send entire document", bulk_, focus_ == 9);
-        font(p, 19); p.drawText(QRectF(panel.left() + 22, panel.top() + 502, panel.width() - 44, std::max<qreal>(50, panel.height() - 600)), Qt::TextWordWrap, message_);
+        font(p, 19); p.drawText(QRectF(panel.left() + 22, panel.top() + 502, panel.width() - 44, std::max<qreal>(50, panel.height() - 660)), Qt::TextWordWrap, message_);
         button(p, file_control(10), "Back to editor", false, focus_ == 10);
         return;
     }
@@ -434,13 +521,13 @@ void UsbTools::paint(QPainter &p, const QRectF &panel) {
         p.drawText(state.adjusted(8, 0, -8, 0), Qt::AlignCenter, state_text);
         p.setPen(Qt::black);
     } else {
-        p.drawText(panel.adjusted(22, 18, -22, -panel.height() + 64), Qt::AlignVCenter, "USB and typewriter · 3/4");
+        p.drawText(panel.adjusted(22, 18, -22, -panel.height() + 64), Qt::AlignVCenter, "USB and typewriter");
     }
     if (typewriter_) {
         const QString name = file_path_.isEmpty() ? "Untitled (hidden recovery name on exit)" : display_path(file_path_);
         font(p, 18); p.drawText(QRectF(panel.left() + 22, panel.top() + 66, panel.width() - 44, 36), Qt::AlignVCenter,
             QString("%1%2 · %3 · %4").arg(name, dirty_ ? " *" : "", profile_names[prefs_.usb_profile()], InputMethod::name(ime_.method())));
-        editor_box_ = {panel.left() + 22, panel.top() + 104, panel.width() - 44, std::max<qreal>(100, panel.height() - 338)};
+        editor_box_ = {panel.left() + 22, panel.top() + 104, panel.width() - 44, std::max<qreal>(100, panel.height() - 398)};
         p.setPen(QPen(Qt::black, 2)); p.drawRect(editor_box_); update_layout(); ensure_cursor_visible();
         QAbstractTextDocumentLayout::PaintContext context;
         if (cursor_ != anchor_) {
@@ -461,27 +548,92 @@ void UsbTools::paint(QPainter &p, const QRectF &panel) {
             p.setPen(QPen(Qt::black, 2)); p.drawLine(QPointF(x, y), QPointF(x, y + h));
         }
         p.restore();
-        font(p, 19, true); p.drawText(QRectF(panel.left() + 22, panel.bottom() - 225, panel.width() - 44, 34), Qt::AlignVCenter,
+        font(p, 19, true); p.drawText(QRectF(panel.left() + 22, panel.bottom() - 285, panel.width() - 44, 34), Qt::AlignVCenter,
             QString("%1  %2").arg(InputMethod::name(ime_.method()), ime_.preedit()));
         const auto candidates = ime_.candidates();
         for (int i = 0; i < candidates.size(); ++i) button(p, candidate_box(i), QString("%1 %2").arg(i + 1).arg(candidates[i]), false, false);
-        font(p, 17); p.drawText(QRectF(panel.left() + 22, panel.bottom() - 137, panel.width() - 44, 58), Qt::TextWordWrap, message_);
+        font(p, 17); p.drawText(QRectF(panel.left() + 22, panel.bottom() - 197, panel.width() - 44, 58), Qt::TextWordWrap, message_);
         const QString labels[] = {"Files & send", ready_ ? "Pause live" : "Start live", "Input method", "Unicode", "Exit typewriter"};
         for (int i = 0; i < 5; ++i) button(p, control(i), labels[i], i == 1 && ready_, false);
         return;
     }
-    font(p, 21); p.drawText(panel.adjusted(22, 74, -22, -panel.height() + 130), Qt::TextWordWrap,
-        QString("USB: %1\nLeaving Inkline restores USB networking. Mode changes take effect immediately.").arg(mode_));
-    const QString modes[] = {"Network", "Send keyboard", "Receive keyboard"};
-    const QString states[] = {"network", "keyboard", "host"};
-    for (int i = 0; i < 3; ++i) button(p, control(i), modes[i], mode_ == states[i], focus_ == i);
-    font(p, 22, true); p.drawText(QRectF(panel.left() + 22, panel.top() + 222, panel.width() - 44, 30), "Receiving computer / Unicode profile");
-    for (int i = 0; i < 4; ++i) button(p, control(i + 3), profile_names[i], prefs_.usb_profile() == i, focus_ == i + 3);
-    font(p, 20); p.drawText(QRectF(panel.left() + 22, panel.top() + 326, panel.width() - 44, 76), Qt::TextWordWrap, profile_help[prefs_.usb_profile()]);
-    button(p, control(7), "Input method: " + InputMethod::name(prefs_.input_method()), false, focus_ == 7);
-    button(p, control(8), "Open typewriter", false, focus_ == 8);
-    font(p, 19); p.drawText(QRectF(panel.left() + 22, panel.top() + 545, panel.width() - 44, std::max<qreal>(40, panel.height() - 630)), Qt::TextWordWrap, message_);
-    button(p, control(9), "‹  Command shortcuts", false, focus_ == 9); button(p, control(10), "Wi-Fi · 4/4  ›", false, focus_ == 10);
+    const QString modes[] = {"Network", "Send keyboard", "Receive keyboard", "Modem", "goTenna"};
+    const QString states[] = {"network", "keyboard", "host", "modem", "gotenna"};
+    for (int i = 0; i < 5; ++i) { const int index = i == 4 ? 22 : i; button(p, control(index), modes[i], mode_ == states[i], focus_ == index); }
+    font(p, 21);
+    QString introduction;
+    if (mode_ == "keyboard") introduction = "Send text to a connected computer as USB keyboard input.";
+    else if (mode_ == "host") introduction = "Use an external USB keyboard with a powered hub or adapter.";
+    else if (mode_ == "network") introduction = "USB networking is ready. Connect a computer to reach this tablet at 10.11.99.1.";
+    else if (mode_ == "modem") introduction = modem_.compact();
+    else if (mode_ == "gotenna") introduction = "goTenna Mesh · " + radio_.state;
+    else introduction = mode_ == "checking" ? "Checking USB…" : "Choose how to use the USB port.";
+    p.drawText(QRectF(panel.left() + 22, panel.top() + 166, panel.width() - 44, 56), Qt::TextWordWrap, introduction);
+    if (mode_ == "keyboard") {
+        font(p, 22, true); p.drawText(QRectF(panel.left() + 22, panel.top() + 230, panel.width() - 44, 30), "Receiving computer / Unicode profile");
+        for (int i = 0; i < 4; ++i) button(p, control(i + 4), profile_names[i], prefs_.usb_profile() == i, focus_ == i + 4);
+        font(p, 20); p.drawText(QRectF(panel.left() + 22, panel.top() + 334, panel.width() - 44, 76), Qt::TextWordWrap, profile_help[prefs_.usb_profile()]);
+        button(p, control(8), "Input method: " + InputMethod::name(prefs_.input_method()), false, focus_ == 8);
+        button(p, control(9), "Open typewriter", false, focus_ == 9);
+    } else if (mode_ == "host") {
+        button(p, control(8), "Input method: " + InputMethod::name(prefs_.input_method()), false, focus_ == 8);
+    } else if (mode_ == "modem") {
+        font(p, 22, true); p.drawText(QRectF(panel.left() + 22, panel.top() + 230, panel.width() - 44, 30), "Dial number");
+        button(p, control(13), number_entry_ + (focus_ == 13 ? "│" : ""), false, focus_ == 13);
+        button(p, control(14), number_dirty_ || delay_dirty_ ? "Save *" : "Save", false, focus_ == 14);
+        font(p, 22, true); p.drawText(QRectF(panel.left() + 22, panel.top() + 338, panel.width() - 44, 30), "Connection");
+        const QString labels[] = {"Off", "On", "Auto"}, policies[] = {"off", "on", "auto"};
+        for (int i = 0; i < 3; ++i) button(p, control(15 + i), labels[i], modem_.policy == policies[i], focus_ == i + 15);
+        qreal details_top = 454;
+        if (modem_.policy == "auto") {
+            font(p, 21, true); p.drawText(QRectF(panel.left() + 22, panel.top() + 454, panel.width() - 44, 30),
+                QString("Auto disconnect delay: %1").arg(idle_entry_ ? QString("%1 seconds").arg(idle_entry_) : "Immediately"));
+            const auto track = delay_track(); p.fillRect(track, Qt::black);
+            p.setBrush(Qt::white); p.setPen(QPen(Qt::black, 2)); p.drawEllipse(QPointF(track.left() + idle_entry_ * track.width() / 300, track.center().y()), 13, 13); p.setBrush(Qt::NoBrush);
+            if (focus_ == 18) { p.setPen(QPen(Qt::black, 2, Qt::DashLine)); p.drawRect(control(18)); p.setPen(Qt::black); }
+            font(p, 17); p.drawText(control(18).adjusted(0, 38, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, "After the last connection closes");
+            p.drawText(control(18).adjusted(0, 38, 0, 0), Qt::AlignRight | Qt::AlignVCenter, "0–5 minutes · 15-second steps");
+            details_top = 568;
+        }
+        QString detail = modem_.policy == "off" ? "The modem is off. On connects now; Auto connects when a program needs it." :
+            modem_.policy == "on" ? "On keeps the call connected until you choose Off or change USB mode." :
+            "Auto dials on demand and keeps the call while any connection is open. An idle SSH session keeps its call.";
+        if (modem_.state == "ready" || modem_.state == "online") {
+            detail += QString("\n\n%1 %2 · %3:%4 · %5 open connection(s)").arg(modem_.state == "ready" ? "PPP ready to" : "Connected to", modem_.call_number)
+                .arg(modem_.connected_seconds / 60).arg(modem_.connected_seconds % 60, 2, 10, QChar('0')).arg(modem_.connections);
+            if (modem_.state == "ready") detail += "\nNo application reply received yet.";
+            if (modem_.policy == "auto" && modem_.idle_remaining >= 0 && modem_.connections == 0)
+                detail += QString("\nHanging up in %1 seconds.").arg(modem_.idle_remaining);
+        } else if (modem_.state == "dialing" || modem_.state == "negotiating") detail += "\n\nDialing " + modem_.call_number + "…";
+        if (!modem_.message.isEmpty()) detail += "\n\n" + modem_.message;
+        font(p, 20); p.drawText(QRectF(panel.left() + 22, panel.top() + details_top, panel.width() - 44,
+            std::max<qreal>(70, panel.height() - details_top - 352)), Qt::TextWordWrap, detail);
+        const qreal share_top = panel.bottom() - 336;
+        font(p, 21, true); p.drawText(QRectF(panel.left() + 22, share_top, panel.width() - 352, 48), Qt::AlignVCenter, "Share proxy over Wi-Fi");
+        button(p, control(19), "Off", !modem_.sharing, focus_ == 19);
+        button(p, control(20), "On", modem_.sharing, focus_ == 20);
+        font(p, 20); p.drawText(QRectF(panel.left() + 22, share_top + 56, panel.width() - 44, 30), Qt::AlignVCenter,
+            "Wi-Fi: " + (modem_.wifi_ip.isEmpty() ? "not connected" : modem_.wifi_ip) + (modem_.sharing_active ? " · Sharing on" : ""));
+        font(p, 20); p.drawText(QRectF(panel.left() + 22, share_top + 92, panel.width() - 44, 34), Qt::AlignVCenter,
+            modem_.wifi_ip.isEmpty() ? "Connect to Wi-Fi to get a sharing address." : QString("export ALL_PROXY=socks5h://%1:%2").arg(modem_.wifi_ip).arg(modem_.proxy_port));
+        font(p, 18); p.drawText(QRectF(panel.left() + 22, share_top + 134, panel.width() - 44, 54), Qt::TextWordWrap,
+            modem_.sharing_message.isEmpty() ? "Anyone on this Wi-Fi can use the shared proxy. Sharing uses modem data; Wi-Fi connects the local devices." : modem_.sharing_message);
+    }
+    if (mode_ == "gotenna") {
+        font(p, 22, true); p.drawText(QRectF(panel.left() + 22, panel.top() + 230, panel.width() - 44, 30), "Name in the mesh (optional)");
+        button(p, control(23), (radio_name_.isEmpty() ? "Automatic unique name" : radio_name_) + (focus_ == 23 ? "│" : ""), false, focus_ == 23);
+        font(p, 22, true); p.drawText(QRectF(panel.left() + 22, panel.top() + 338, panel.width() - 44, 30), "Public Goblin mesh");
+        font(p, 20); p.drawText(QRectF(panel.left() + 22, panel.top() + 374, panel.width() - 44, 60), Qt::TextWordWrap,
+            "Connect to discover other computers automatically. Each tablet keeps its own identity; no channel key or pairing is needed.");
+        button(p, control(25), radio_dirty_ ? "Save settings *" : "Save settings", false, focus_ == 25);
+        button(p, control(26), "Connect", radio_.state == "up", focus_ == 26);
+        button(p, control(27), "Disconnect", radio_.state == "off", focus_ == 27);
+        font(p, 20);
+        const QString details = QString("Radio: %1 · GID %2\nIPv6: %3\nIPv4 (compatibility): %4\nGateway: %5\n\nPeers\n%6\n\n%7")
+            .arg(radio_.state, radio_.gid, radio_.ipv6, radio_.ipv4, radio_.gateway, radio_.peers.isEmpty() ? "No peers discovered yet" : radio_.peers, radio_.message);
+        p.drawText(QRectF(panel.left() + 22, panel.top() + 520, panel.width() - 44, std::max<qreal>(60, panel.height() - 684)), Qt::TextWordWrap, details);
+    }
+    font(p, 18); p.drawText(QRectF(panel.left() + 22, panel.bottom() - 142, panel.width() - 44, 58), Qt::TextWordWrap, message_);
 }
 
 UsbTools::Result UsbTools::activate_file(int index) {
@@ -494,6 +646,10 @@ UsbTools::Result UsbTools::activate_file(int index) {
     changed_(); return Stay;
 }
 UsbTools::Result UsbTools::activate(int index) {
+    if (index >= 30 && index < 35) {
+        if (index == 32) { if (typewriter_) { close(); open(); } return Stay; }
+        close(); const Result results[] = {Main, Back, Stay, Next, Done}; return results[index - 30];
+    }
     if (typewriter_) {
         if (files_) return activate_file(index);
         if (index == 0) { files_ = true; focus_ = 0; }
@@ -502,26 +658,42 @@ UsbTools::Result UsbTools::activate(int index) {
         else if (index == 3) return Unicode;
         else if (index == 4) { pause(); typewriter_ = false; status(); }
     } else {
-        if (index < 3) { const QString modes[] = {"network", "send-keyboard", "receive-keyboard"}; change_mode(modes[index]); }
-        else if (index <= 6) { prefs_.set_usb_profile(index - 3); }
-        else if (index == 7) return Methods;
-        else if (index == 8) {
+        if (index < 4) { const QString modes[] = {"network", "send-keyboard", "receive-keyboard", "modem"}; change_mode(modes[index]); }
+        else if (index <= 7) { prefs_.set_usb_profile(index - 4); }
+        else if (index == 8) return Methods;
+        else if (index == 9) {
             restore_draft();
             typewriter_ = true; files_ = false; focus_ = 0;
             message_ = "Editing is in RAM. Live typing starts automatically when Send keyboard is active.";
             if (mode_ == "keyboard") start_writer();
         }
-        else if (index == 9) { close(); return Back; }
-        else if (index == 10) { close(); return Next; }
+        else if (index == 13) { focus_ = 13; }
+        else if (index == 14) save_modem();
+        else if (index >= 15 && index <= 17) {
+            const QString policies[] = {"off", "on", "auto"};
+            change_mode("modem-policy", {policies[index - 15], number_entry_, QString::number(idle_entry_)});
+        } else if (index == 19 || index == 20) change_mode("modem-share", {index == 20 ? "on" : "off"});
+        else if (index == 22) change_mode("gotenna");
+        else if (index == 23 || index == 24) focus_ = index;
+        else if (index == 25) save_radio();
+        else if (index == 26) {
+            if (radio_dirty_) message_ = "Save the radio settings before connecting.";
+            else change_mode("gotenna-connect");
+        } else if (index == 27) change_mode("gotenna-disconnect");
     }
     changed_(); return Stay;
 }
 UsbTools::Result UsbTools::click(const QPointF &point) {
+    const int navigation = SettingsNavigation::hit(panel_, point);
+    if (navigation >= 0) { focus_ = navigation + 30; return activate(focus_); }
+    if (!typewriter_ && mode_ == "modem" && modem_.policy == "auto" && control(18).contains(point)) {
+        begin_drag(point); end_drag(point); return Stay;
+    }
     if (typewriter_ && files_) {
         for (int i = 0; i < 11; ++i) if (file_control(i).contains(point)) { focus_ = i; return activate_file(i); }
         return Stay;
     }
-    for (int i = 0; i < (typewriter_ ? 5 : 11); ++i) if (control(i).contains(point)) { focus_ = i; return activate(i); }
+    for (const int i : visible_controls()) if (control(i).contains(point)) { focus_ = i; return activate(i); }
     if (typewriter_) {
         for (int i = 0; i < ime_.candidates().size(); ++i) if (candidate_box(i).contains(point)) { insert_document(QString::fromUtf8(ime_.candidate(i))); break; }
     }
@@ -534,16 +706,38 @@ UsbTools::Result UsbTools::key(const MappedInput &event) {
         if (event.key == Qt::Key_Escape) { close(); return Done; }
         if (event.key == Qt::Key_PageUp) { close(); return Back; }
         if (event.key == Qt::Key_PageDown) { close(); return Next; }
-        if (event.key == Qt::Key_Tab || event.key == Qt::Key_Down) focus_ = (focus_ + 1) % 11;
-        else if (event.key == Qt::Key_Backtab || event.key == Qt::Key_Up) focus_ = (focus_ + 10) % 11;
+        const auto controls = visible_controls();
+        const int position = std::max(0, int(controls.indexOf(focus_)));
+        if (event.key == Qt::Key_Tab || event.key == Qt::Key_Down) focus_ = controls[(position + 1) % controls.size()];
+        else if (event.key == Qt::Key_Backtab || event.key == Qt::Key_Up) focus_ = controls[(position + controls.size() - 1) % controls.size()];
+        else if (focus_ == 18 && (event.key == Qt::Key_Left || event.key == Qt::Key_Right || event.key == Qt::Key_Home || event.key == Qt::Key_End)) {
+            const int value = event.key == Qt::Key_Home ? 0 : event.key == Qt::Key_End ? 300 : std::clamp(idle_entry_ + (event.key == Qt::Key_Left ? -15 : 15), 0, 300);
+            if (value != idle_entry_) { idle_entry_ = value; delay_dirty_ = true; delay_save_.start(); }
+        }
+        else if (focus_ == 23 && (event.key == Qt::Key_Return || event.key == Qt::Key_Enter)) save_radio();
+        else if (focus_ == 23) {
+            auto &entry = radio_name_;
+            if (event.key == Qt::Key_Backspace) entry.chop(1);
+            else if (event.key == Qt::Key_U && (event.modifiers & Qt::ControlModifier)) entry.clear();
+            else if (!(event.modifiers & (Qt::ControlModifier | Qt::MetaModifier | Qt::AltModifier))) entry = (entry + event.text).left(32);
+            radio_dirty_ = true;
+        }
+        else if (focus_ == 13 && (event.key == Qt::Key_Return || event.key == Qt::Key_Enter)) save_modem();
+        else if (focus_ == 13 && event.key == Qt::Key_Backspace) { number_entry_.chop(1); number_dirty_ = true; }
+        else if (focus_ == 13 && event.key == Qt::Key_U && (event.modifiers & Qt::ControlModifier)) { number_entry_.clear(); number_dirty_ = true; }
+        else if (focus_ == 13 && !(event.modifiers & (Qt::ControlModifier | Qt::MetaModifier | Qt::AltModifier))) {
+            number_entry_ = (number_entry_ + event.text).left(33); number_dirty_ = true;
+        }
         else if ((event.key == Qt::Key_Return || event.key == Qt::Key_Enter || event.key == Qt::Key_Space) && !event.repeat) return activate(focus_);
         changed_(); return Stay;
     }
     if (files_) {
         if (event.key == Qt::Key_Escape) { files_ = false; focus_ = 0; changed_(); return Stay; }
-        if (event.key == Qt::Key_Tab || event.key == Qt::Key_Down) focus_ = (focus_ + 1) % 11;
-        else if (event.key == Qt::Key_Backtab || event.key == Qt::Key_Up) focus_ = (focus_ + 10) % 11;
-        else if ((event.key == Qt::Key_Return || event.key == Qt::Key_Enter) && !event.repeat) return activate_file(focus_);
+        const QList<int> controls{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 30, 31, 32, 33, 34};
+        const int position = std::max(0, int(controls.indexOf(focus_)));
+        if (event.key == Qt::Key_Tab || event.key == Qt::Key_Down) focus_ = controls[(position + 1) % controls.size()];
+        else if (event.key == Qt::Key_Backtab || event.key == Qt::Key_Up) focus_ = controls[(position + controls.size() - 1) % controls.size()];
+        else if ((event.key == Qt::Key_Return || event.key == Qt::Key_Enter) && !event.repeat) return activate(focus_);
         else if (focus_ == 0 && event.key == Qt::Key_Backspace && !path_entry_.isEmpty()) path_entry_.chop(1);
         else if (focus_ == 0 && event.key == Qt::Key_U && (event.modifiers & Qt::ControlModifier)) path_entry_.clear();
         else if (focus_ == 0 && !(event.modifiers & (Qt::ControlModifier | Qt::MetaModifier | Qt::AltModifier))) path_entry_ += event.text;

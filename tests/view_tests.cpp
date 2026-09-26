@@ -95,12 +95,12 @@ int main(int argc, char **argv) {
         rmt::TerminalView view(window.contentItem(), 24, true, path);
         view.setSize(QSizeF(1000, 750)); view.layout(); view.start(); view.settings();
         const auto settings_image = view.snapshot();
-        for (int i = 0; i < 10; ++i) press(view, Qt::Key_Tab);
+        for (int i = 0; i < 7; ++i) press(view, Qt::Key_Tab);
         press(view, Qt::Key_Return); CHECK(view.licenses_open());
         const auto about = view.snapshot(); CHECK(about != settings_image);
         press(view, Qt::Key_Right); const auto gpl = view.snapshot(); CHECK(gpl != about);
         press(view, Qt::Key_End); CHECK(view.snapshot() != gpl);
-        press(view, Qt::Key_Escape); CHECK(view.settings_open() && !view.licenses_open());
+        press(view, Qt::Key_Escape); CHECK(!view.settings_open()); view.settings(); view.snapshot();
         click(view, 780, 66); CHECK(view.licenses_open());
         const auto before = view.snapshot();
         using S = QEventPoint::State;
@@ -109,7 +109,7 @@ int main(int argc, char **argv) {
         CHECK(view.snapshot() != before);
         if (const auto dir = qEnvironmentVariable("INKLINE_LICENSE_SCREENSHOTS"); !dir.isEmpty()) {
             press(view, Qt::Key_Home); CHECK(view.snapshot().save(dir + "/licenses.png"));
-            press(view, Qt::Key_Escape); CHECK(view.snapshot().save(dir + "/settings.png"));
+            press(view, Qt::Key_Escape); view.settings(); CHECK(view.snapshot().save(dir + "/settings.png"));
         }
         view.settings(); CHECK(!QFile::exists(path));
     }
@@ -147,19 +147,19 @@ int main(int argc, char **argv) {
         using S = QEventPoint::State;
         for (int rotation : {0, 90, 270}) {
             view.setRotation(rotation);
-            touch(view, QEvent::TouchBegin, {point(view, 1, S::Pressed, 202, 530)});
-            touch(view, QEvent::TouchUpdate, {point(view, 1, S::Updated, 798, 530)});
+            touch(view, QEvent::TouchBegin, {point(view, 1, S::Pressed, 146, 530)});
+            touch(view, QEvent::TouchUpdate, {point(view, 1, S::Updated, 854, 530)});
             CHECK(view.text_darkness() == 100);
             pump(800); CHECK(!QFile::exists(path));
             touch(view, QEvent::TouchCancel, {});
             CHECK(view.text_darkness() == 55);
         }
         view.setRotation(0);
-        touch(view, QEvent::TouchBegin, {point(view, 1, S::Pressed, 202, 530)});
-        touch(view, QEvent::TouchEnd, {point(view, 1, S::Released, 798, 530)});
+        touch(view, QEvent::TouchBegin, {point(view, 1, S::Pressed, 146, 530)});
+        touch(view, QEvent::TouchEnd, {point(view, 1, S::Released, 854, 530)});
         CHECK(view.text_darkness() == 100 && !QFile::exists(path));
-        touch(view, QEvent::TouchBegin, {point(view, 1, S::Pressed, 202, 610)});
-        touch(view, QEvent::TouchEnd, {point(view, 1, S::Released, 798, 610)});
+        touch(view, QEvent::TouchBegin, {point(view, 1, S::Pressed, 146, 610)});
+        touch(view, QEvent::TouchEnd, {point(view, 1, S::Released, 854, 610)});
         CHECK(view.minimum_contrast() == 100 && !QFile::exists(path));
         view.settings(); view.select_terminal(1);
         CHECK(view.text_darkness() == 100 && view.minimum_contrast() == 100 && view.update_profile() == 3 && view.terminal_count() == 2);

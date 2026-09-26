@@ -1,4 +1,5 @@
 #include "rmt/wifi_settings.hpp"
+#include "rmt/settings_navigation.hpp"
 
 #include <QElapsedTimer>
 #include <QFile>
@@ -41,5 +42,11 @@ int main(int argc, char **argv) {
     CHECK(arguments.contains("connect --json --password-stdin Cafe"));
     CHECK(!arguments.contains("correct horse"));
     CHECK(changes > 0); wifi.close();
+    const rmt::WifiSettings::Result destinations[] = {rmt::WifiSettings::Main, rmt::WifiSettings::Shortcuts, rmt::WifiSettings::Back, rmt::WifiSettings::Stay, rmt::WifiSettings::Done};
+    for (int i = 0; i < 5; ++i) {
+        wifi.open(); for (int j = 0; j < 50 && wifi.busy(); ++j) pump(20); paint();
+        CHECK(wifi.click(rmt::SettingsNavigation::button(QRectF(0, 0, 1000, 750), i).center()) == destinations[i]);
+    }
+    wifi.close();
     std::puts("Wi-Fi Settings scan, selection, RAM password, and private stdin passed.");
 }

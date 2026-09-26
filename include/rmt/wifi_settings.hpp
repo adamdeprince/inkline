@@ -9,12 +9,12 @@
 
 namespace rmt {
 
-// Settings page four. Scans and connection state live only in RAM. The helper
+// Wi-Fi settings. Scans and connection state live only in RAM. The helper
 // writes wpa_supplicant's configuration only after an explicit new-network or
 // Forget confirmation.
 class WifiSettings : public QObject {
 public:
-    enum Result { Stay, Back, Done };
+    enum Result { Stay, Back, Done, Main, Shortcuts };
     explicit WifiSettings(std::function<void()> changed, const QString &directory = {});
     ~WifiSettings() override;
     void open();
@@ -40,7 +40,7 @@ private:
     QRectF control(int index) const;
     QRectF password_box() const;
     int visible_rows() const;
-    int control_count() const { return 5; }
+    int control_count() const { return 8; }
     int total_focus() const { return int(networks_.size()) + control_count(); }
     void refresh();
     void start(Action action, const QStringList &arguments, const QByteArray &input = {});

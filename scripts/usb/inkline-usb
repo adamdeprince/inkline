@@ -13,24 +13,35 @@ RUN=/run/inkline-usb
 FFS=$RUN/ffs
 ROLE=/sys/bus/platform/devices/ci_hdrc.0/role
 UDC=ci_hdrc.0
+MODEM=/home/root/usb-modes/bin/modem-data
+RADIO=/home/root/usb-modes/bin/gotenna-data
 fail() { echo "inkline-usb: $*" >&2; exit 1; }
 usage() {
     cat <<'HELP'
 Usage: inkline-usb network          Restore USB Ethernet and USB SSH
        inkline-usb send-keyboard    Act as a USB keyboard for another computer
        inkline-usb receive-keyboard Accept a USB keyboard via powered OTG
+       inkline-usb modem            Select the USB modem without dialing
+       inkline-usb modem-policy off|on|auto NUMBER IDLE_SECONDS
+       inkline-usb modem-settings NUMBER IDLE_SECONDS
+       inkline-usb modem-share off|on
+       inkline-usb gotenna          Select goTenna without connecting
+       inkline-usb gotenna-settings Read a JSON profile from stdin
+       inkline-usb gotenna-connect|gotenna-disconnect
        inkline-usb status|state     Inspect USB; state prints one mode name
        inkline-usb recover-after SECONDS  Schedule Ethernet recovery (10..3600)
 Use the tablet screen or Wi-Fi SSH when changing away from network mode.
 Modes are temporary; reboot returns to stock USB Ethernet.
-Use keyboard-send --help to send a UTF-8 file. No modem operations are included.
+Use keyboard-send --help to send a UTF-8 file. Modem requires the Outpost bundle.
+Terminal proxy settings stay fixed. Only On or selected Auto may start a call.
 HELP
 }
 role() { cat "$ROLE"; }
 bound() { [ -f "$1/UDC" ] && [ -n "$(cat "$1/UDC")" ]; }
 state() {
     if [ ! -r "$ROLE" ]; then echo unavailable
-    elif [ "$(role)" = host ]; then echo host
+    elif [ "$(role)" = host ]; then
+        case "$(cat /run/rm-usb/mode 2>/dev/null || :)" in modem) echo modem;; gotenna) echo gotenna;; *) echo host;; esac
     elif bound "$HID" && [ -f "$RUN/ready" ]; then echo keyboard
     elif bound "$NET"; then echo network
     else echo other; fi
@@ -106,6 +117,8 @@ case "$action" in
         exit 0;;
     keyboard) action=send-keyboard;;
     host) action=receive-keyboard;;
+    satellite) action=modem-on;;
+    satellite-disconnect) action=modem-off;;
 esac
 [ "$(id -u)" = 0 ] || fail 'Run on the tablet as root.'
 [ -r "$ROLE" ] && [ -d "$NET" ] || fail 'The stock reMarkable 2 USB controller is unavailable.'
@@ -116,9 +129,15 @@ if [ "$action" = recover-after ]; then
     [ "$1" -ge 10 ] && [ "$1" -le 3600 ] || fail 'Use 10..3600 seconds.'
     exec systemd-run --unit="inkline-usb-recover-$$" --on-active="${1}s" "$BASE/inkline-usb" network
 fi
-[ "$#" -eq 0 ] || fail 'Unexpected arguments.'
-case "$action" in network|send-keyboard|receive-keyboard) ;; *) usage >&2; exit 2;; esac
-if [ "$action" != network ] && [ -n "${SSH_CONNECTION:-}" ]; then
+case "$action" in
+    modem-share) [ "$#" -eq 1 ] || fail 'Expected on or off.';;
+    gotenna-settings|gotenna-connect|gotenna-disconnect) [ "$#" -eq 0 ] || fail 'Unexpected arguments.';;
+    modem-settings) [ "$#" -eq 2 ] || fail 'Expected dial number and idle delay.';;
+    modem-policy) [ "$#" -eq 3 ] || fail 'Expected policy, dial number and idle delay.';;
+    network|send-keyboard|receive-keyboard|modem|modem-on|modem-off|gotenna) [ "$#" -eq 0 ] || fail 'Unexpected arguments.';;
+    *) usage >&2; exit 2;;
+esac
+if [ "$action" != gotenna-settings ] && [ "$action" != gotenna-connect ] && [ "$action" != gotenna-disconnect ] && [ "$action" != modem-share ] && [ "$action" != network ] && [ "$action" != modem-settings ] && [ "$action" != modem-off ] && [ "$action" != modem-policy ] && [ -n "${SSH_CONNECTION:-}" ]; then
     server=$(printf '%s\n' "$SSH_CONNECTION" | awk '{print $3}')
     for interface in usb0 usb1; do
         addresses=$(ip addr show dev "$interface" 2>/dev/null | awk '$1 == "inet" || $1 == "inet6" {split($2,a,"/"); print a[1]}')
@@ -135,18 +154,62 @@ until flock -n -x 9; do
     [ "$attempts" -lt 80 ] || fail 'Another USB mode change is in progress.'
     sleep .1
 done
-systemctl is-active --quiet rm-usb-ppp.service && fail 'Disconnect the satellite PPP session before changing USB mode.'
+case "$action" in
+    gotenna-settings)
+        [ -x "$RADIO" ] || fail 'Install the Outpost goTenna bundle first.'
+        exec "$RADIO" configure;;
+    gotenna-connect|gotenna-disconnect)
+        [ -x "$RADIO" ] || fail 'Install the Outpost goTenna bundle first.'
+        [ "$action" != gotenna-connect ] || [ "$(state)" = gotenna ] || fail 'Select goTenna first.'
+        exec "$RADIO" "${action#gotenna-}";;
+    modem-share)
+        [ -x "$MODEM" ] || fail 'Install the Outpost modem bundle first.'
+        [ "$(state)" = modem ] || fail 'Select Modem first.'
+        exec "$MODEM" share "$1";;
+    gotenna)
+        [ -x "$RADIO" ] || fail 'Install the Outpost goTenna bundle first.'
+        "$RADIO" check
+        [ "$(state)" != gotenna ] || exit 0;;
+    modem-settings)
+        [ -x "$MODEM" ] || fail 'Install the Inkline Outpost modem bundle first.'
+        exec "$MODEM" configure --number "$1" --idle-seconds "$2";;
+    modem-policy)
+        [ -x "$MODEM" ] || fail 'Install the Inkline Outpost modem bundle first.'
+        [ "$(state)" = modem ] || fail 'Select Modem first.'
+        case "$1" in off|on|auto) ;; *) fail 'Choose Off, On or Auto.';; esac
+        # Off must work even if the number currently being edited is invalid.
+        [ "$1" != off ] || exec "$MODEM" policy off
+        "$MODEM" configure --number "$2" --idle-seconds "$3"
+        exec "$MODEM" policy "$1";;
+    modem-off)
+        [ ! -x "$MODEM" ] || "$MODEM" disconnect
+        exit 0;;
+    modem|modem-on)
+        [ -x "$MODEM" ] || fail 'Install the Inkline Outpost modem bundle first.'
+        "$MODEM" check
+        if [ "$(state)" = modem ]; then
+            [ "$action" != modem-on ] || "$MODEM" policy on
+            exit 0
+        fi;;
+esac
 for gadget in "$G"/*; do
     case "$gadget" in "$NET"|"$HID"|"$OLD") ;; *)
         if bound "$gadget"; then fail "Another gadget is using USB: ${gadget##*/}"; fi;;
     esac
 done
+# Stop the radio before another USB consumer can open its serial port.
+if [ -x "$RADIO" ]; then "$RADIO" disconnect; fi
+# Disarm Auto even if it is waiting between calls before assigning USB elsewhere.
+if [ -x "$MODEM" ]; then "$MODEM" release
+elif systemctl is-active --quiet rm-usb-ppp.service; then fail 'Modem disconnect helper is missing.'; fi
+
 rollback() {
     rc=$?
     trap - EXIT HUP INT TERM
     if [ "$rc" -ne 0 ]; then
         echo 'USB switch failed; attempting to restore USB Ethernet.' >&2
-        (network) || echo 'Ethernet recovery failed; use the screen or Wi-Fi to retry, or reboot.' >&2
+        [ ! -x "$MODEM" ] || "$MODEM" release || :
+        (network && printf 'network\n' > /run/rm-usb/mode) || echo 'Ethernet recovery failed; use the screen or Wi-Fi to retry, or reboot.' >&2
     fi
     exit "$rc"
 }
@@ -154,7 +217,12 @@ trap rollback EXIT
 trap 'exit 130' INT
 trap 'exit 143' HUP TERM
 case "$action" in
-    network) network; echo 'USB Ethernet and USB SSH restored (10.11.99.1).';;
-    receive-keyboard) host; echo 'USB host mode. Attach a keyboard through a powered OTG adapter.';;
-    send-keyboard) keyboard; echo 'USB keyboard ready. Connect to a computer; use Typewriter or keyboard-send.';;
+    network) network; printf 'network\n' > /run/rm-usb/mode; echo 'USB Ethernet and USB SSH restored (10.11.99.1).';;
+    receive-keyboard) host; printf 'host\n' > /run/rm-usb/mode; echo 'USB host mode. Attach a keyboard through a powered OTG adapter.';;
+    modem|modem-on)
+        host; "$MODEM" select
+        printf 'modem\n' > /run/rm-usb/mode
+        [ "$action" != modem-on ] || "$MODEM" policy on;;
+    gotenna) host; printf 'gotenna\n' > /run/rm-usb/mode; echo 'goTenna selected. Choose Connect to join the public mesh.';;
+    send-keyboard) keyboard; printf 'keyboard\n' > /run/rm-usb/mode; echo 'USB keyboard ready. Connect to a computer; use Typewriter or keyboard-send.';;
 esac

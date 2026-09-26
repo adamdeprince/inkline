@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Make a checksummed ARM bundle plus the Inkline source used to build it."""
+import argparse
 import hashlib
 import io
 import json
@@ -71,6 +72,10 @@ def copy_repository_tree(repository_root, name, destination, tracked_files):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--outpost-bundle", type=Path,
+                        help="Include an Outpost modem bundle built with its package.py")
+    args = parser.parse_args()
     binary = ROOT / "build/tablet/inkline"
     if not binary.is_file() or binary.read_bytes()[:20] != bytes.fromhex("7f454c4601010100000000000000000002002800"):
         raise SystemExit("Build the ARM application first: scripts/build-tablet.sh")
@@ -119,6 +124,22 @@ def main():
         copy_repository_tree(repository_root, "docs", stage / "docs", tracked_files)
         copy_repository_tree(repository_root, "scripts/usb", stage / "usb", tracked_files)
         copy_repository_tree(repository_root, "licenses", stage / "licenses", tracked_files)
+        if args.outpost_bundle:
+            with tarfile.open(args.outpost_bundle, "r:gz") as outpost:
+                if any(not Path(member.name).parts or Path(member.name).parts[0] != "outpost"
+                       or ".." in Path(member.name).parts or not (member.isfile() or member.isdir())
+                       for member in outpost.getmembers()):
+                    raise SystemExit("Unexpected Outpost archive layout")
+                outpost.extractall(stage, filter="data")
+            if not (stage / "outpost/bin/ppp-userspace").is_file():
+                raise SystemExit("Outpost bundle is missing its userspace PPP backend")
+            for required in ("bin/ssh", "libexec/ssh", "bin/proxy-connect", "lib/ssh_config.py",
+                             "bin/modem-data", "lib/modem_control.py", "lib/modem_session.sh",
+                             "lib/demand_modem.py", "lib/network_proxy.py", "bin/gotenna-data", "bin/gotenna-peers",
+                             "lib/gotenna_control.py", "libexec/goblin-radio",
+                             "systemd/outpost-gotenna.service"):
+                if not (stage / "outpost" / required).is_file():
+                    raise SystemExit(f"Outpost bundle is missing its modem/proxy component: {required}")
         (stage / "INSTALL.md").write_text((repository_root / "docs/install.md").read_text().replace("(keyboard.md)", "(docs/keyboard.md)"))
         manifest = {
             "name": "Inkline", "version": version, "maturity": "preview",
@@ -127,6 +148,8 @@ def main():
             "djvulibre_archive": DJVU_ARCHIVE_NAME, "djvulibre_sha256": DJVU_SHA256,
             "license": "GPL-3.0-or-later",
         }
+        if args.outpost_bundle:
+            manifest["outpost_bundle_sha256"] = digest(args.outpost_bundle)
         if source_commit:
             manifest["source_commit"] = source_commit
         (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -170,7 +193,12 @@ def main():
             source.add(ghostty, arcname="ghostty-source", filter=upstream_filter)
         for path in stage.rglob("*"):
             if path.is_file():
-                path.chmod(0o700 if path.name in ("inkline", "inkline-hotkey", "inkline-battery", "inkline-wifi", "inkline-launcher", "inkline-usb", "inkline-type", "keyboard-send", "inkline-usb-daemon") or path.suffix == ".sh" else 0o600)
+                if path.is_relative_to(stage / "outpost"):
+                    # Preserve executable wrappers and runtimes from the verified
+                    # Outpost bundle; the device preflight runs them before install.
+                    path.chmod(0o700 if path.stat().st_mode & 0o111 else 0o600)
+                else:
+                    path.chmod(0o700 if path.name in ("inkline", "inkline-hotkey", "inkline-battery", "inkline-wifi", "inkline-launcher", "inkline-usb", "inkline-type", "keyboard-send", "inkline-usb-daemon") or path.suffix == ".sh" else 0o600)
         files = sorted(p for p in stage.rglob("*") if p.is_file())
         (stage / "SHA256SUMS").write_text("".join(f"{digest(p)}  {p.relative_to(stage)}\n" for p in files))
         archive = dist / "inkline-rm2.tar.gz"

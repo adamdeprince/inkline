@@ -165,8 +165,8 @@ See [keyboard settings](keyboard.md) for the complete controls.
 
 ### Wi-Fi on the tablet
 
-Open **Settings → Wi-Fi (page 4)** directly, or use Page Down through the
-Settings pages. The list marks the connected network with `●` and
+Open **Settings → Wi-Fi** directly, or choose **Wi-Fi** in the shared
+**Main / Shortcuts / USB / Wi-Fi / Done** footer. **Done** closes setup. The list marks the connected network with `●` and
 saved profiles with `◆`. Choose a row, then Connect or Forget. A WPA password
 is masked and held only in RAM. Enterprise, WEP and SAE-only networks are shown
 but cannot yet be configured by Inkline.
@@ -192,7 +192,8 @@ cache or log files.
 Open **Settings → About & licenses** for Inkline's GPLv3-or-later terms,
 copyright notices, source information and complete third-party licenses.
 They are available offline. Previous/Next chooses a component; Page Up/Down,
-the mouse wheel, or a finger/pen drag scrolls the text. Back returns to Settings.
+the mouse wheel, or a finger/pen drag scrolls the text. **Main** returns to
+Settings; **Done** closes setup.
 The same notice files and corresponding source archives ship in the bundle.
 
 ### Program shortcuts and the manual
@@ -311,7 +312,7 @@ need no TeX or PDF generation tools. LaTeX utility installation instructions
 remain on the website.
 
 Global launchers use the separate Folio Opt key; on USB keyboards its equivalent
-is Windows/Command (Super). Settings → Command shortcuts is page 2 of Settings.
+is Windows/Command (Super). Use Settings → Shortcuts to edit bindings.
 The terminal launcher, custom commands and held emergency recovery all require
 Opt+RightAlt. Ordinary Ctrl+Alt remains available to Emacs. After upgrading, quit
 and reopen Inkline to load the new input handling and Settings page.
@@ -324,7 +325,7 @@ Install the Python
 utility from the website before using outgoing keyboard mode. The stock
 network/host controls need no Python; no additional Python modules are needed.
 
-Choose Settings → USB (page 3). Select the receiving-computer profile before
+Choose Settings → USB. Select the receiving-computer profile before
 opening Typewriter. The editor keeps changes in RAM, saves only on Save or
 normal Inkline exit, and can send its complete document at 5–80 characters per
 second. **Exit typewriter** returns to USB Settings. Windows Unicode requires WinCompose on the Windows PC;
@@ -335,5 +336,79 @@ Files stream without a fixed size limit or temporary spool files.
 
 Installation preserves current terminals and the current USB role. Quit and
 reopen Inkline to load this update. Once the new service is loaded, exit and
-crash cleanup restore USB networking. The service refuses to disrupt an active
-satellite PPP session or an unknown gadget. No typed text is saved to storage.
+crash cleanup restore USB networking. Changing USB mode or exiting Inkline disarms Auto and ends an active modem session before
+restoring networking. Unknown gadgets are preserved. No typed text is saved to storage.
+
+
+### Modem companion
+
+To include userspace PPP in an Inkline installer, build the Inkline Outpost
+bundle with its `build-userspace-ppp.sh`, `build-userspace-ssh.sh` and `package.py`, then use
+`scripts/package.py --outpost-bundle /path/to/inkline-outpost-rm2.tar.gz`.
+The Python utility is required. The bundled installer installs the backend at
+`/home/root/usb-modes` and enables a localhost proxy; it never dials.
+
+USB and typewriter settings provide five USB choices: **Network**, **Send
+keyboard**, **Receive keyboard**, **Modem**, and **goTenna**. The panel displays
+the selected mode's controls. All setup screens share **Main / Shortcuts / USB /
+Wi-Fi / Done** navigation; **Done** closes setup. In Modem, edit the dial
+number (default `#777`) and choose **Off**, **On**, or **Auto**. On calls now and
+holds; Auto calls on proxy demand, holds while any connection is open, and
+hangs up when the last connection closes. The delay defaults to Immediately;
+Use the Auto disconnect slider to choose a delay. An idle SSH session holds the call.
+Selecting a computer/keyboard USB mode disarms Auto and ends the call.
+New Inkline terminals automatically use the same SOCKS proxy address across
+network changes. New connections prefer Wi-Fi and otherwise follow the modem
+policy. Existing TCP connections may need restarting if their bearer disappears.
+The battery footer and shell prompt display modem state. Installing an update
+requires Modem Off, including when Auto is waiting between calls.
+
+The proxy supports SOCKS5 UDP ASSOCIATE as well as TCP CONNECT, including DNS
+over PPP. The installed Goblin Skiff fork can use
+`goblin-skiff --socks5-proxy=127.0.0.1:1080 user@host`. Its UDP association holds
+Auto open and can reconnect after a bearer change without another SSH login.
+An unused UDP association does not dial until the first datagram. A 15-second
+hangup delay can bridge the gap between SSH setup and UDP startup. IPv4/domain
+destinations and IP fragmentation are supported over PPP. The goTenna backend
+also supports IPv6. SOCKS fragmentation is not supported. Stock Mosh does not understand the proxy option.
+
+SSH and Git SSH remotes use that same proxy through a managed block appended
+to `~/.ssh/config`. The installer creates the file if absent, preserves existing
+settings and host aliases, saves `~/.ssh/config.outpost-backup` before its first
+edit, and updates its block without duplicates on repeat installs. Earlier
+`ProxyCommand` and `ProxyJump` entries keep precedence. The bundled OpenSSH
+client is installed at `~/.local/bin/ssh` because the firmware client lacks
+config support; an existing OpenSSH client there is retained. No SSH server
+or system client is replaced. Hostname resolution takes place through SOCKS.
+A separate managed block at the beginning of the config sets `ControlMaster no`,
+`ControlPath none`, and `ControlPersist no` device-wide, overriding old caching
+settings without removing them. Finished commands leave no idle SSH master.
+
+The proxy settings apply only to terminal children. Background book sync and
+system updates keep normal networking, with no kernel route onto satellite.
+Terminal-launched downloaders can use the proxy too, so run package/book
+downloads while on Wi-Fi. No kernel changes are required.
+
+### goTenna public IPv6 mesh
+
+With a powered USB hub and goTenna Mesh radio attached, choose **Settings →
+USB → goTenna** and tap **Connect**. Updated Inkline, Mac
+and Linux clients join the same public channel automatically. No private key
+exchange is needed. Each radio has an IPv6 address derived from its identity.
+Update all participants to the compact-format driver.
+
+Run `gotenna-peers` to list discovered names, IPv6/IPv4 addresses, hops, and
+incoming-IP or outgoing-only roles. The command only reads current discovery
+state; it does not connect the radio or probe services. The tablet uses a
+userspace driver and is an outgoing-only client, with no TUN or kernel change.
+
+When goTenna is selected, new terminal proxy connections use the radio, including
+`.mesh` names and SOCKS5 TCP/UDP. For example, `ssh your-user@workstation.mesh`
+uses the managed SSH proxy configuration. Use your remote account name and
+authorized SSH key. IPv6 is preferred; IPv4 aliases remain for compatibility.
+The channel is public; SSH, TLS and Skiff provide application encryption.
+
+The Modem panel also shows the tablet's Wi-Fi address and a complete copyable
+proxy environment setting for another computer. Enable **Share proxy** to
+accept clients on the Wi-Fi subnet. Sharing starts off; this does not create a
+system-wide default route over the modem or radio.

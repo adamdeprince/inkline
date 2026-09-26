@@ -1,6 +1,7 @@
 #ifndef RMT_USB_TOOLS_HPP
 #define RMT_USB_TOOLS_HPP
 #include "rmt/clipboard.hpp"
+#include "rmt/battery.hpp"
 #include "rmt/input_method.hpp"
 #include "rmt/preferences.hpp"
 #include <QPainter>
@@ -11,12 +12,12 @@
 #include <functional>
 
 namespace rmt {
-// Settings page three and the USB typewriter. The editor, composition and
+// USB settings and the typewriter. The editor, composition and
 // pending output remain in RAM. A document is written only by Save or persist(),
 // which TerminalView calls during its normal shutdown.
 class UsbTools : public QObject {
 public:
-    enum Result { Stay, Back, Done, Methods, Unicode, Next };
+    enum Result { Stay, Back, Done, Methods, Unicode, Next, Main };
     UsbTools(QObject &owner, Preferences &prefs, Clipboard &clipboard,
              std::function<void()> changed, const QString &directory = {},
              const QString &draft_path = {});
@@ -35,6 +36,7 @@ public:
     bool begin_drag(const QPointF &point);
     void drag(const QPointF &point);
     void end_drag(const QPointF &point);
+    void cancel_drag();
     void scroll(qreal pixels);
     bool typewriter() const { return typewriter_; }
     bool editor_page() const { return typewriter_ && !files_; }
@@ -51,10 +53,17 @@ private:
     std::function<void()> changed_;
     QString directory_, draft_path_, mode_ = "checking", message_;
     QString document_, file_path_, path_entry_;
+    ModemInfo modem_;
+    RadioInfo radio_;
+    QString number_entry_ = "#777";
+    QString radio_name_, saving_number_, saving_radio_name_;
+    bool number_dirty_ = false;
+    bool delay_dirty_ = false, delay_drag_ = false, delay_pending_ = false, radio_dirty_ = false;
+    int idle_entry_ = 0, delay_before_ = 0, saving_delay_ = -1;
     InputMethod ime_;
     QTextDocument text_layout_;
     QProcess action_, status_, writer_;
-    QTimer polling_, action_timeout_, writer_timeout_, kill_writer_;
+    QTimer polling_, action_timeout_, writer_timeout_, kill_writer_, delay_save_;
     QRectF panel_, editor_box_;
     QQueue<Request> queue_;
     QByteArray replies_;
@@ -66,10 +75,15 @@ private:
     bool selecting_ = false, live_requested_ = false, remove_draft_on_exit_ = false;
     bool draft_loaded_ = false;
     QRectF control(int index) const;
+    QList<int> visible_controls() const;
     QRectF file_control(int index) const;
     QRectF candidate_box(int index) const;
     void status();
-    void change_mode(const QString &mode);
+    void change_mode(const QString &mode, const QStringList &arguments = {}, const QByteArray &input = {});
+    void save_modem();
+    void save_radio();
+    void slide_delay(const QPointF &point);
+    QRectF delay_track() const;
     void start_writer();
     void stop_writer(bool cancel_bulk = true);
     void fail_writer(const QString &message);

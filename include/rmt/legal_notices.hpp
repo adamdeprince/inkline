@@ -10,10 +10,11 @@ namespace rmt {
 // Read-only, offline notices. Navigation and scrolling never write storage.
 class LegalNotices {
 public:
+    enum Result { Stay, Main, Shortcuts, Usb, Wifi, Done };
     void open();
     void paint(QPainter &p, const QRectF &panel);
-    bool key(const MappedInput &event); // true returns to Settings
-    bool click(const QPointF &point);
+    Result key(const MappedInput &event);
+    Result click(const QPointF &point);
     void begin_drag(const QPointF &point);
     void drag(const QPointF &point);
     void scroll(qreal pixels);
@@ -32,7 +33,7 @@ private:
     QRectF button(int index) const;
     qreal maximum() const;
     void choose(int index);
-    bool activate(int index);
+    Result activate(int index);
 };
 }
 #endif

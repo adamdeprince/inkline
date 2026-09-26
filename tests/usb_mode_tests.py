@@ -52,8 +52,8 @@ elif command=='systemctl':
             file.write_text('#!/bin/sh\nexec python3 -B ' + shlex.quote(str(fake)) + ' ' + name + ' "$@"\n')
             file.chmod(0o700)
 
-    def run_mode(self, action, succeeds=True, env=None):
-        result = subprocess.run(['sh', str(self.script), *action], capture_output=True, text=True, env=env or self.env)
+    def run_mode(self, action, succeeds=True, env=None, input_text=None):
+        result = subprocess.run(['sh', str(self.script), *action], capture_output=True, text=True, env=env or self.env, input=input_text)
         self.assertEqual(result.returncode == 0, succeeds, result.stdout + result.stderr)
         return result
 
@@ -90,6 +90,89 @@ elif command=='systemctl':
         foreign = self.gadgets/'unrelated'; foreign.mkdir(); (foreign/'UDC').write_text('ci_hdrc.0\n')
         self.run_mode(['network'], succeeds=False)
         self.assertEqual((foreign/'UDC').read_text(), 'ci_hdrc.0\n')
+
+    def modem_helper(self):
+        helper = self.root / 'home/root/usb-modes/bin/modem-data'
+        helper.parent.mkdir(parents=True)
+        helper.write_text("""#!/bin/sh
+set -eu
+r=$USB_TEST_ROOT
+printf '%s\\n' "$*" >> "$r/modem-actions"
+case "$1" in
+    check) [ ! -f "$r/missing-backend" ];;
+    state) if [ -f "$r/ppp" ]; then echo ready; else echo disconnected; fi;;
+    select) rm -f "$r/ppp"; echo off > "$r/policy";;
+    policy)
+        [ "$(cat "$r/sys/bus/platform/devices/ci_hdrc.0/role")" = host ]
+        echo "$2" > "$r/policy"
+        case "$2" in on) touch "$r/ppp";; off) rm -f "$r/ppp";; esac;;
+    release|disconnect) rm -f "$r/ppp"; echo off > "$r/policy";;
+    configure) [ "$3" != invalid ];;
+esac
+""")
+        helper.chmod(0o700)
+
+    def test_modem_selection_policies_and_other_modes_release_auto(self):
+        self.modem_helper()
+        self.run_mode(['state'])
+        self.assertFalse((self.root / 'ppp').exists())
+        self.run_mode(['modem'])
+        self.assertFalse((self.root / 'ppp').exists())
+        self.assertEqual(self.role.read_text().strip(), 'host')
+        self.assertEqual(self.run_mode(['state']).stdout.strip(), 'modem')
+        self.run_mode(['modem-policy', 'auto', '#777', '0'])
+        self.assertFalse((self.root / 'ppp').exists())
+        self.assertEqual((self.root / 'policy').read_text().strip(), 'auto')
+        self.run_mode(['modem'])  # Reselecting the current mode preserves Auto.
+        self.assertEqual((self.root / 'policy').read_text().strip(), 'auto')
+        self.run_mode(['network'])
+        self.assertFalse((self.root / 'ppp').exists())
+        self.assertEqual(self.role.read_text().strip(), 'gadget')
+        self.assertEqual((self.root / 'policy').read_text().strip(), 'off')
+        self.run_mode(['modem'])
+        self.run_mode(['modem-policy', 'on', '*99#', '15'])
+        self.assertTrue((self.root / 'ppp').exists())
+        self.run_mode(['modem-policy', 'off', 'invalid', '0'])  # Off ignores unsaved invalid input.
+        self.assertFalse((self.root / 'ppp').exists())
+        self.assertEqual(self.role.read_text().strip(), 'host')
+        self.run_mode(['modem-policy', 'auto', '#777', '15'])
+        self.run_mode(['receive-keyboard'])
+        self.assertEqual((self.root / 'policy').read_text().strip(), 'off')
+        self.assertEqual(self.run_mode(['state']).stdout.strip(), 'host')
+        self.run_mode(['modem-policy', 'on', '#777', '0'], succeeds=False)
+
+    def test_gotenna_selection_configuration_and_port_release(self):
+        self.modem_helper()
+        helper = self.root / 'home/root/usb-modes/bin/gotenna-data'
+        helper.write_text("#!/bin/sh\nset -eu\nprintf '%s\\n' \"$*\" >> \"$USB_TEST_ROOT/radio-actions\"\nif [ \"$1\" = configure ]; then cat > \"$USB_TEST_ROOT/radio-profile\"; fi\n")
+        helper.chmod(0o700)
+        profile = '{"nodeName":"tablet","networkKey":"' + 'ab' * 32 + '"}'
+        self.run_mode(['gotenna-settings'], input_text=profile)
+        self.assertEqual((self.root / 'radio-profile').read_text(), profile)
+        self.assertEqual(self.role.read_text().strip(), 'gadget')
+        self.assertNotIn('ab' * 32, (self.root / 'radio-actions').read_text())
+        self.run_mode(['gotenna-connect'], succeeds=False)
+        self.run_mode(['gotenna'])
+        self.assertEqual(self.run_mode(['state']).stdout.strip(), 'gotenna')
+        self.assertEqual(self.role.read_text().strip(), 'host')
+        self.assertNotIn('connect', (self.root / 'radio-actions').read_text().splitlines())
+        self.run_mode(['gotenna-connect'])
+        self.assertEqual((self.root / 'radio-actions').read_text().splitlines()[-1], 'connect')
+        self.run_mode(['modem'])
+        self.assertEqual((self.root / 'radio-actions').read_text().splitlines()[-1], 'disconnect')
+        self.assertEqual(self.run_mode(['state']).stdout.strip(), 'modem')
+        self.run_mode(['modem-share', 'on'])
+        self.assertIn('share on', (self.root / 'modem-actions').read_text())
+        self.run_mode(['network'])
+        self.assertEqual(self.role.read_text().strip(), 'gadget')
+
+    def test_missing_modem_backend_preserves_usb_mode(self):
+        self.modem_helper()
+        (self.root / 'missing-backend').touch()
+        self.run_mode(['modem'], succeeds=False)
+        self.assertEqual(self.role.read_text().strip(), 'gadget')
+        self.assertEqual((self.net / 'UDC').read_text().strip(), 'ci_hdrc.0')
+        self.assertFalse((self.root / 'ppp').exists())
 
     def test_host_and_recovery_validation(self):
         self.run_mode(['receive-keyboard']); self.assertEqual(self.role.read_text().strip(), 'host')

@@ -54,6 +54,19 @@ mkdir "$scratch/cache"
 env TMPDIR="$scratch" XDG_RUNTIME_DIR="$scratch" XDG_CACHE_HOME="$scratch/cache" \
     QML_DISABLE_DISK_CACHE=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QSG_RENDER_LOOP=basic \
     "$payload/inkline" --check || fail 'Application compatibility check failed; nothing was installed.'
+if [ -d "$payload/outpost" ]; then
+    mkdir -p /run/rm-usb
+    exec 8>/run/rm-usb/mode.lock
+    flock -n -x 8 || fail 'Another USB mode change is in progress; retry installation when it finishes.'
+    (cd "$payload/outpost" && sha256sum -c SHA256SUMS >/dev/null) || fail 'Modem bundle checksum verification failed.'
+    "$payload/outpost/bin/ppp-userspace" --check || fail 'The modem backend cannot run on this tablet.'
+    PATH="/home/root/.local/bin:$PATH" command -v python3 >/dev/null || fail 'Install the Python utility before the modem bundle.'
+    "$payload/outpost/bin/ssh" -V || fail 'The bundled SSH client cannot run on this tablet.'
+    PATH="/home/root/.local/bin:$PATH" python3 -B "$payload/outpost/lib/ssh_config.py" --check || fail 'SSH config cannot be updated safely.'
+    PATH="/home/root/.local/bin:$PATH" python3 -B "$payload/outpost/lib/modem_control.py" install-check || fail 'Choose Modem Off before installing.'
+    "$payload/outpost/libexec/goblin-radio" version || fail 'The goTenna driver cannot run on this tablet.'
+    PATH="/home/root/.local/bin:$PATH" python3 -B "$payload/outpost/lib/gotenna_control.py" install-check || fail 'Disconnect goTenna before installing.'
+fi
 if "$check_only"; then
     printf 'Inkline prerequisites passed on firmware %s. No installation changes made.\n' "$firmware"
     exit 0
@@ -97,7 +110,7 @@ cat >> "$prompt_tmp" <<'INKLINE_PROMPT'
 # >>> Inkline battery prompt >>>
 # Inkline shells show useful device state instead of the fixed hostname.
 if [ "${TERM_PROGRAM:-}" = inkline ]; then
-    PS1='$(inkline-battery --percentage 2>/dev/null) \w \$ '
+    PS1='$(inkline-battery --prompt 2>/dev/null) \w \$ '
 fi
 # <<< Inkline battery prompt <<<
 INKLINE_PROMPT
@@ -106,6 +119,25 @@ rm -f "$prompt_tmp"
 if systemctl is-active --quiet inkline-hotkey.service; then systemctl stop inkline-hotkey.service; fi
 sh "$root/current/hotkey-service.sh" install
 sh "$root/current/usb/install.sh" install
+if [ -d "$root/current/outpost" ]; then
+    mkdir -p /home/root/usb-modes
+    # Running SSH sessions retain their old executable inode during upgrades.
+    for component in "$root/current/outpost/"*; do
+        if [ "${component##*/}" = libexec ]; then
+            mkdir -p /home/root/usb-modes/libexec
+            for runtime in "$component/"*; do
+                [ -f "$runtime" ] || fail 'Unexpected runtime directory in the Outpost bundle.'
+                runtime_tmp=$(mktemp /home/root/usb-modes/libexec/.runtime.XXXXXX)
+                cp "$runtime" "$runtime_tmp"
+                if [ -x "$runtime" ]; then chmod 755 "$runtime_tmp"; else chmod 644 "$runtime_tmp"; fi
+                mv -f "$runtime_tmp" "/home/root/usb-modes/libexec/${runtime##*/}"
+            done
+        else
+            cp -R "$component" /home/root/usb-modes/
+        fi
+    done
+    /home/root/usb-modes/install-on-tablet.sh --modem-only
+fi
 systemctl daemon-reload
 systemctl start inkline-hotkey.service
 systemctl is-active --quiet inkline-hotkey.service || fail 'The keyboard launcher did not start.'

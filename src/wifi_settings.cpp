@@ -1,4 +1,5 @@
 #include "rmt/wifi_settings.hpp"
+#include "rmt/settings_navigation.hpp"
 
 #include <QCoreApplication>
 #include <QFontMetricsF>
@@ -52,12 +53,13 @@ QRectF WifiSettings::network_box(int visible_index) const {
 
 QRectF WifiSettings::control(int index) const {
     const qreal x = panel_.left() + 22, width = panel_.width() - 44;
+    if (index >= 3) return SettingsNavigation::button(panel_, index - 3);
     if (password_page_) {
         const qreal w = (width - 12) / 2;
-        return {x + (index - 1) * (w + 12), panel_.bottom() - 72, w, 50};
+        return {x + (index - 1) * (w + 12), panel_.bottom() - 132, w, 50};
     }
     if (index <= 2) { const qreal w = (width - 20) / 3; return {x + index * (w + 10), panel_.bottom() - 132, w, 50}; }
-    return {index == 3 ? x : panel_.right() - 160, panel_.bottom() - 70, index == 3 ? 230.0 : 138.0, 48};
+    return {};
 }
 
 QRectF WifiSettings::password_box() const {
@@ -147,6 +149,13 @@ void WifiSettings::forget_selected() {
 }
 
 WifiSettings::Result WifiSettings::activate() {
+    const int navigation = focus_ - (password_page_ ? 0 : int(networks_.size())) - 3;
+    if (navigation >= 0 && navigation < SettingsNavigation::Count) {
+        if (navigation == SettingsNavigation::Wifi) return Stay;
+        close();
+        const Result results[] = {Main, Shortcuts, Back, Stay, Done};
+        return results[navigation];
+    }
     if (password_page_) {
         if (focus_ == 0) focus_ = 1;
         else if (focus_ == 1) {
@@ -165,8 +174,6 @@ WifiSettings::Result WifiSettings::activate() {
         case 0: refresh(); break;
         case 1: connect_selected(); break;
         case 2: forget_selected(); break;
-        case 3: close(); return Back;
-        case 4: close(); return Done;
     }
     changed_(); return Stay;
 }
@@ -175,8 +182,8 @@ WifiSettings::Result WifiSettings::key(const MappedInput &event) {
     if (event.type != QEvent::KeyPress) return Stay;
     if (password_page_) {
         if (event.key == Qt::Key_Escape) { focus_ = 2; return activate(); }
-        if (event.key == Qt::Key_Tab || event.key == Qt::Key_Down) focus_ = (focus_ + 1) % 3;
-        else if (event.key == Qt::Key_Backtab || event.key == Qt::Key_Up) focus_ = (focus_ + 2) % 3;
+        if (event.key == Qt::Key_Tab || event.key == Qt::Key_Down) focus_ = (focus_ + 1) % 8;
+        else if (event.key == Qt::Key_Backtab || event.key == Qt::Key_Up) focus_ = (focus_ + 7) % 8;
         else if ((event.key == Qt::Key_Return || event.key == Qt::Key_Enter) && !event.repeat) return activate();
         else if (focus_ == 0 && event.key == Qt::Key_Backspace && !password_.isEmpty()) password_.chop(1);
         else if (focus_ == 0 && !(event.modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) && !event.text.contains('\n') && !event.text.contains('\r')) password_ += event.text;
@@ -192,6 +199,8 @@ WifiSettings::Result WifiSettings::key(const MappedInput &event) {
 }
 
 WifiSettings::Result WifiSettings::click(const QPointF &point) {
+    const int navigation = SettingsNavigation::hit(panel_, point);
+    if (navigation >= 0) { focus_ = (password_page_ ? 0 : int(networks_.size())) + 3 + navigation; return activate(); }
     if (password_page_) {
         if (password_box().contains(point)) { focus_ = 0; changed_(); return Stay; }
         for (int i = 1; i <= 2; ++i) if (control(i).contains(point)) { focus_ = i; return activate(); }
@@ -223,9 +232,10 @@ void WifiSettings::paint(QPainter &p, const QRectF &panel) {
         p.setPen(QPen(Qt::black, focus_ == 0 ? 3 : 1)); p.drawRect(password_box());
         font(p, 27); p.drawText(password_box().adjusted(12, 0, -12, 0), Qt::AlignVCenter, QString(password_.size(), QChar(0x2022)));
         font(p, 18); p.drawText(QRectF(panel.left() + 22, panel.top() + 278, panel.width() - 44, 90), Qt::TextWordWrap, message_);
-        font(p, 21); button(p, control(1), "Connect and save", false, focus_ == 1); button(p, control(2), "Cancel", false, focus_ == 2); return;
+        font(p, 21); button(p, control(1), "Connect and save", false, focus_ == 1); button(p, control(2), "Cancel", false, focus_ == 2);
+        SettingsNavigation::paint(p, panel, SettingsNavigation::Wifi, focus_ - 3); return;
     }
-    font(p, 30, true); p.drawText(QRectF(panel.left() + 22, panel.top() + 18, panel.width() - 44, 46), Qt::AlignVCenter, "Wi-Fi · 4/4");
+    font(p, 30, true); p.drawText(QRectF(panel.left() + 22, panel.top() + 18, panel.width() - 44, 46), Qt::AlignVCenter, "Wi-Fi");
     font(p, 17); p.drawText(QRectF(panel.left() + 22, panel.top() + 64, panel.width() - 44, 42), Qt::TextWordWrap,
         "Scanning and switching a saved network stay in RAM. Saving a new network or forgetting one writes the firmware Wi-Fi file once.");
     const int rows = visible_rows();
@@ -249,7 +259,6 @@ void WifiSettings::paint(QPainter &p, const QRectF &panel) {
     button(p, control(0), "Refresh", false, focus_ == count);
     button(p, control(1), confirm_new_ ? "Confirm connect" : "Connect", false, focus_ == count + 1);
     button(p, control(2), confirm_forget_ ? "Confirm forget" : "Forget", false, focus_ == count + 2);
-    button(p, control(3), "‹ USB · 3/4", false, focus_ == count + 3);
-    button(p, control(4), "Done", false, focus_ == count + 4);
+    SettingsNavigation::paint(p, panel, SettingsNavigation::Wifi, focus_ - count - 3);
 }
 }

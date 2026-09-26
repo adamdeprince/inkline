@@ -1,4 +1,5 @@
 #include "rmt/shortcut_settings.hpp"
+#include "rmt/settings_navigation.hpp"
 #include <QFontMetricsF>
 #include <QProcess>
 #include <QTextBoundaryFinder>
@@ -54,13 +55,13 @@ QRectF ShortcutSettings::control(int index) const {
     const qreal x = panel_.left() + 22, width = panel_.width() - 44;
     if (index == 2 || index == 3) return {x + (index - 2) * (width + 12) / 2, panel_.top() + 436, (width - 12) / 2, 44};
     if (index >= 4 && index <= 6) return {x + (index - 4) * (width + 12) / 3, panel_.top() + 492, (width - 24) / 3, 44};
-    return {index == 7 ? x : panel_.right() - 160, panel_.bottom() - 66, index == 7 ? 240.0 : 138.0, 44};
+    return index >= 7 && index < 12 ? SettingsNavigation::button(panel_, index - 7) : QRectF{};
 }
 void ShortcutSettings::paint(QPainter &p, const QRectF &panel) {
     panel_ = panel;
     p.fillRect(panel, Qt::white); p.setPen(QPen(Qt::black, 2)); p.drawRect(panel);
     font(p, 30, true);
-    p.drawText(panel.adjusted(22, 20, -22, -panel.height() + 65), Qt::AlignVCenter, "Command shortcuts · 2/4");
+    p.drawText(panel.adjusted(22, 20, -22, -panel.height() + 65), Qt::AlignVCenter, "Command shortcuts");
     font(p, 19);
     p.drawText(panel.adjusted(22, 72, -22, -panel.height() + 110), Qt::AlignVCenter,
                "Opt+RightAlt + letter     • = assigned     T = locked");
@@ -103,8 +104,7 @@ void ShortcutSettings::paint(QPainter &p, const QRectF &panel) {
     p.drawText(QRectF(panel.left() + 22, panel.top() + 548, panel.width() - 44, panel.height() - 630), Qt::TextWordWrap,
                message_.isEmpty() ? "Only Save and Remove write to storage. Hold Opt+RightAlt+Backspace for 2 seconds to recover; this closes all terminals." : message_);
     font(p, 21);
-    button(p, control(7), "‹ Settings · 1/4", false, focus_ == 7);
-    button(p, control(8), "Done", false, focus_ == 8);
+    SettingsNavigation::paint(p, panel, SettingsNavigation::Shortcuts, focus_ - 7);
 }
 void ShortcutSettings::notify() {
     (void)owner_; // No systemd notification on the macOS development host.
@@ -145,7 +145,9 @@ ShortcutSettings::Result ShortcutSettings::activate() {
     else if (focus_ == 5) remove();
     else if (focus_ == 6) { message_.clear(); load(); reset(); }
     else if (focus_ == 7) return leave(Back);
-    else if (focus_ == 8) return leave(Done);
+    else if (focus_ == 9) return leave(Next);
+    else if (focus_ == 10) return leave(Wifi);
+    else if (focus_ == 11) return leave(Done);
     return Stay;
 }
 void ShortcutSettings::move_cursor(int position, bool select) {
@@ -170,11 +172,12 @@ void ShortcutSettings::clipboard(InputAction action) {
 ShortcutSettings::Result ShortcutSettings::key(const MappedInput &event) {
     if (event.type != QEvent::KeyPress) return Stay;
     const int key = event.key;
-    if (key == Qt::Key_Escape || key == Qt::Key_PageUp) return leave(Back);
+    if (key == Qt::Key_Escape) return leave(Done);
+    if (key == Qt::Key_PageUp) return leave(Back);
     if (key == Qt::Key_PageDown) return leave(Next);
     if (key == Qt::Key_Tab || key == Qt::Key_Backtab) {
         const bool back = key == Qt::Key_Backtab || (event.modifiers & Qt::ShiftModifier);
-        focus_ = (focus_ + (back ? 8 : 1)) % 9; removing_ = false; return Stay;
+        focus_ = (focus_ + (back ? 11 : 1)) % 12; removing_ = false; return Stay;
     }
     if (focus_ == 0) {
         if (key >= Qt::Key_A && key <= Qt::Key_Z) choose(key - Qt::Key_A);
@@ -227,7 +230,7 @@ ShortcutSettings::Result ShortcutSettings::click(const QPointF &point) {
         }
         move_cursor(position, false); return Stay;
     }
-    for (int i = 2; i <= 8; ++i) if (control(i).contains(point)) { focus_ = i; return activate(); }
+    for (int i = 2; i < 12; ++i) if (control(i).contains(point)) { focus_ = i; return activate(); }
     return Stay;
 }
 }
