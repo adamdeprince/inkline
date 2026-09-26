@@ -63,6 +63,7 @@ if [ -d "$payload/outpost" ]; then
     PATH="/home/root/.local/bin:$PATH" command -v python3 >/dev/null || fail 'Install the Python utility before the modem bundle.'
     "$payload/outpost/bin/ssh" -V || fail 'The bundled SSH client cannot run on this tablet.'
     PATH="/home/root/.local/bin:$PATH" python3 -B "$payload/outpost/lib/ssh_config.py" --check || fail 'SSH config cannot be updated safely.'
+    PATH="/home/root/.local/bin:$PATH" python3 -B "$payload/outpost/lib/systemd_units.py" check || fail 'Outpost service files conflict with existing configuration.'
     PATH="/home/root/.local/bin:$PATH" python3 -B "$payload/outpost/lib/modem_control.py" install-check || fail 'Choose Modem Off before installing.'
     "$payload/outpost/libexec/goblin-radio" version || fail 'The goTenna driver cannot run on this tablet.'
     PATH="/home/root/.local/bin:$PATH" python3 -B "$payload/outpost/lib/gotenna_control.py" install-check || fail 'Disconnect goTenna before installing.'

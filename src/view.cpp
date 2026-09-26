@@ -376,7 +376,7 @@ public:
     bool demo;
     bool sleep_indicator = false;
     std::vector<std::string> shell;
-    QTimer repaint, toast, autoscroll, maintenance, battery_poll;
+    QTimer repaint, toast, autoscroll, maintenance, battery_poll, modem_poll;
     BatteryInfo battery;
     ModemInfo modem;
     int slider_drag = -1, press_slider = 0;
@@ -417,16 +417,24 @@ public:
             if (pressure) schedule();
         }); });
         maintenance.start();
-        battery_poll.setInterval(1000);
+        // Hardware battery reads retain their one-minute cadence. Modem status
+        // comes from RAM-backed files and needs a separate, faster timer.
+        battery_poll.setInterval(60000);
         QObject::connect(&battery_poll, &QTimer::timeout, &view, [this] {
             const auto next = read_battery();
-            const auto next_modem = read_modem();
-            if (next.percent == battery.percent && next.status == battery.status && next_modem.compact() == modem.compact()) return;
+            if (next.percent == battery.percent && next.status == battery.status) return;
             battery = next;
-            modem = next_modem;
             if (prefs.bottom_bar()) view.update(QRectF(0, view.height() - footer, view.width(), footer).toRect());
         });
         battery_poll.start();
+        modem_poll.setInterval(1000);
+        QObject::connect(&modem_poll, &QTimer::timeout, &view, [this] {
+            const auto next = read_modem();
+            if (next.compact() == modem.compact()) return;
+            modem = next;
+            if (prefs.bottom_bar()) view.update(QRectF(0, view.height() - footer, view.width(), footer).toRect());
+        });
+        modem_poll.start();
         QObject::connect(&autoscroll, &QTimer::timeout, &view, [this] { guarded([this] {
             if (!pointer_down || !text_drag || !dragging || !sessions[active]) return;
             const auto area = text_area();

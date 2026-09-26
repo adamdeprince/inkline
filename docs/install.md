@@ -29,7 +29,7 @@ a convenience in the development setup, not an installer requirement.
 
 On your computer, download `inkline-rm2.tar.gz` and
 `inkline-rm2.tar.gz.sha256` from the
-[0.4.10 preview release](https://github.com/adamdeprince/inkline/releases/tag/v0.4.10).
+[0.4.12 preview release](https://github.com/adamdeprince/inkline/releases/tag/v0.4.12).
 Use the attached Inkline bundle; GitHub's automatically generated source-code
 archives do not contain the compiled application. The bundle is about 98 MiB
 and includes the installer, uninstall script, source archives and licenses.
@@ -39,12 +39,12 @@ additional tablet package manager.
 Alternatively, download both files from a terminal on your computer:
 
 ```sh
-curl -fLO https://github.com/adamdeprince/inkline/releases/download/v0.4.10/inkline-rm2.tar.gz
-curl -fLO https://github.com/adamdeprince/inkline/releases/download/v0.4.10/inkline-rm2.tar.gz.sha256
+curl -fLO https://github.com/adamdeprince/inkline/releases/download/v0.4.12/inkline-rm2.tar.gz
+curl -fLO https://github.com/adamdeprince/inkline/releases/download/v0.4.12/inkline-rm2.tar.gz.sha256
 ```
 
 The same files are mirrored under
-[`inkline.goblinreactor.com/downloads/v0.4.10/`](https://inkline.goblinreactor.com/downloads/v0.4.10/inkline-rm2.tar.gz).
+[`inkline.goblinreactor.com/downloads/v0.4.12/`](https://inkline.goblinreactor.com/downloads/v0.4.12/inkline-rm2.tar.gz).
 To compile the application yourself, see [building from source](#building-from-source).
 
 ## 3. Check, then install
@@ -156,7 +156,7 @@ Useful controls:
   Shells and editor buffers stay in RAM. Network connections may need to
   reconnect. Quit and reopen Inkline after upgrading to activate this behavior.
 
-Inkline 0.4.10 includes right Alt/Option shortcuts, nine terminal slots,
+Inkline 0.4.12 includes right Alt/Option shortcuts, nine terminal slots,
 quit confirmation, a Settings button, and a saved Caps Lock/Control toggle.
 Each new terminal shows a brief guide and a tiny Goblin logo.
 Inkline sets `HOME=/home/root` for tablet sessions, including shells opened by
@@ -412,3 +412,18 @@ The Modem panel also shows the tablet's Wi-Fi address and a complete copyable
 proxy environment setting for another computer. Enable **Share proxy** to
 accept clients on the Wi-Fi subnet. Sharing starts off; this does not create a
 system-wide default route over the modem or radio.
+
+### Battery polling and proxy startup
+
+Battery hardware is read once per minute. Modem status is read separately from
+RAM once per second, and the footer redraws only when its visible status changes.
+
+The installer places managed Outpost service files in `/etc/systemd/system`,
+where systemd can read them before `/home` mounts. The services wait for their
+installed runtime before starting. Connecting goTenna also starts the terminal
+proxy. Existing home-linked units are migrated automatically; unrelated units
+and service drop-ins are preserved. The installer checks for conflicts before
+changing the application release.
+
+Installer SSH defaults continue to prefer post-quantum key exchange. Personal
+host settings and overrides remain in `~/.ssh/config`.

@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QDateTime>
+#include <QDir>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -75,6 +76,38 @@ int main(int argc, char **argv) {
     QGuiApplication app(argc, argv); app.setApplicationVersion("test");
     QTemporaryDir temporary; CHECK(temporary.isValid());
     const auto settings = temporary.filePath("settings.ini");
+    {
+        const char *names[] = {"INKLINE_BATTERY_ROOT", "INKLINE_MODEM_STATUS", "INKLINE_MODEM_SETTINGS", "INKLINE_PROXY_STATUS"};
+        const QString paths[] = {temporary.filePath("battery"), temporary.filePath("modem-status.json"),
+                                 temporary.filePath("modem-settings.json"), temporary.filePath("proxy-status.json")};
+        QByteArray previous[4];
+        for (int i = 0; i < 4; ++i) { previous[i] = qgetenv(names[i]); qputenv(names[i], paths[i].toUtf8()); }
+        const QString supply = paths[0] + "/test-battery";
+        CHECK(QDir().mkpath(supply));
+        const auto write = [](const QString &path, const QByteArray &data) {
+            QFile file(path); CHECK(file.open(QIODevice::WriteOnly)); CHECK(file.write(data) == data.size());
+        };
+        write(supply + "/type", "Battery\n"); write(supply + "/capacity", "73\n");
+        write(supply + "/status", "Discharging\n"); write(paths[1], "{\"policy\":\"off\"}");
+        {
+            QQuickWindow window;
+            rmt::TerminalView view(window.contentItem(), 24, true, temporary.filePath("status-poll.ini"));
+            view.setSize(QSizeF(1000, 750)); view.layout(); view.start();
+            const QRect status_box(250, 650, 250, 100);
+            const auto before = view.snapshot().copy(status_box);
+            // A modem tick must not reread battery hardware every second.
+            write(supply + "/capacity", "42\n");
+            pump(1400);
+            CHECK(view.snapshot().copy(status_box) == before);
+            // The visible modem state still responds without a battery poll.
+            write(paths[1], "{\"selected\":true,\"policy\":\"on\",\"state\":\"online\"}");
+            pump(1400);
+            CHECK(view.snapshot().copy(status_box) != before);
+        }
+        for (int i = 0; i < 4; ++i) {
+            if (previous[i].isNull()) qunsetenv(names[i]); else qputenv(names[i], previous[i]);
+        }
+    }
     {
         QQuickWindow window;
         rmt::TerminalView view(window.contentItem(), 24, true, temporary.filePath("sleep.ini"));

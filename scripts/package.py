@@ -136,8 +136,9 @@ def main():
             for required in ("bin/ssh", "libexec/ssh", "bin/proxy-connect", "lib/ssh_config.py",
                              "bin/modem-data", "lib/modem_control.py", "lib/modem_session.sh",
                              "lib/demand_modem.py", "lib/network_proxy.py", "bin/gotenna-data", "bin/gotenna-peers",
-                             "lib/gotenna_control.py", "libexec/goblin-radio",
-                             "systemd/outpost-gotenna.service"):
+                             "lib/gotenna_control.py", "libexec/goblin-radio", "lib/systemd_units.py",
+                             "systemd/outpost-gotenna.service", "systemd/outpost-proxy.service",
+                             "systemd/rm-usb-keyboard.service"):
                 if not (stage / "outpost" / required).is_file():
                     raise SystemExit(f"Outpost bundle is missing its modem/proxy component: {required}")
         (stage / "INSTALL.md").write_text((repository_root / "docs/install.md").read_text().replace("(keyboard.md)", "(docs/keyboard.md)"))
